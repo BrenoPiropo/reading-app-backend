@@ -1,0 +1,37 @@
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, CreateDateColumn } from 'typeorm';
+import { Book } from '../../books/entities/book.entity';
+import { Session } from '../../sessions/entities/session.entity';
+
+@Entity('insights')
+export class Insight {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column({ nullable: true })
+  page: number;
+
+  @Column({ type: 'text' })
+  content: string;
+
+  // Relacionamento com o Livro
+  @ManyToOne(() => Book, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'book_id' })
+  book: Book;
+
+  @Column({ name: 'book_id' })
+  bookId: number;
+
+  // Relacionamento com a Sessão
+  // Adicionado nullable: true para o banco aceitar insights sem sessão
+  @ManyToOne(() => Session, (session) => session.insights, { onDelete: 'CASCADE', nullable: true })
+  @JoinColumn({ name: 'session_id' })
+  session: Session;
+
+  // AVISAMOS O MYSQL QUE ESTA COLUNA PODE FICAR VAZIA
+  @Column({ name: 'session_id', nullable: true })
+  sessionId: number;
+
+  // ADICIONADO: Data de criação automática (O Frontend precisa disso para renderizar a lista!)
+  @CreateDateColumn({ name: 'created_at' })
+  createdAt: Date;
+}

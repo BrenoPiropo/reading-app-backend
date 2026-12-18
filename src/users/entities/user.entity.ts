@@ -1,0 +1,36 @@
+import { PrimaryGeneratedColumn, Column, CreateDateColumn, OneToMany, Entity } from 'typeorm';
+import { Book } from '../../books/entities/book.entity';
+
+@Entity('users')
+export class User {
+  @PrimaryGeneratedColumn()
+  id: number;
+
+  @Column()
+  name: string;
+
+  @Column({ unique: true })
+  email: string;
+
+  @Column({ select: false })
+  password: string;
+
+  @Column({ type: 'enum', enum: ['light', 'dark'], default: 'dark' })
+  theme: 'light' | 'dark';
+
+  @Column({ name: 'daily_goal_pages', type: 'int', unsigned: true, default: 20 })
+  dailyGoalPages: number;
+
+  @Column({ name: 'club_notifications_enabled', default: true })
+  clubNotificationsEnabled: boolean;
+
+  @Column({ name: 'reading_reminders_enabled', default: true })
+  readingRemindersEnabled: boolean;
+
+  @CreateDateColumn({ name: 'created_at' })
+  createdAt: Date;
+
+  @OneToMany(() => Book, (book) => book.user)
+  books: Book[];
+
+}

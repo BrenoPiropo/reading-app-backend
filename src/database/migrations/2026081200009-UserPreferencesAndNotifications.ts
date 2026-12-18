@@ -1,0 +1,11 @@
+import { MigrationInterface, QueryRunner } from 'typeorm';
+export class UserPreferencesAndNotifications2026081200009 implements MigrationInterface {
+ name='UserPreferencesAndNotifications2026081200009';
+ public async up(q:QueryRunner):Promise<void>{
+  await q.query("ALTER TABLE `reading_sessions` ADD `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)");
+  await q.query("ALTER TABLE `users` ADD `theme` enum('light','dark') NOT NULL DEFAULT 'dark', ADD `daily_goal_pages` int unsigned NOT NULL DEFAULT 20, ADD `club_notifications_enabled` tinyint NOT NULL DEFAULT 1, ADD `reading_reminders_enabled` tinyint NOT NULL DEFAULT 1");
+  await q.query("CREATE TABLE `push_tokens` (`id` int NOT NULL AUTO_INCREMENT,`user_id` int NOT NULL,`token` varchar(255) NOT NULL,`platform` varchar(20) NOT NULL,`is_active` tinyint NOT NULL DEFAULT 1,`created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),`updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),UNIQUE INDEX `UQ_push_token` (`token`),INDEX `IDX_push_user` (`user_id`),PRIMARY KEY (`id`),CONSTRAINT `FK_push_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE)");
+  await q.query("CREATE TABLE `notification_jobs` (`id` varchar(36) NOT NULL,`user_id` int NOT NULL,`type` varchar(40) NOT NULL,`title` varchar(120) NOT NULL,`body` varchar(500) NOT NULL,`payload` json NULL,`scheduled_at` datetime NOT NULL,`status` enum('pending','processing','sent','failed','cancelled') NOT NULL DEFAULT 'pending',`attempts` int unsigned NOT NULL DEFAULT 0,`dedup_key` varchar(190) NOT NULL,`last_error` varchar(500) NULL,`sent_at` datetime NULL,`created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),UNIQUE INDEX `UQ_notification_dedup` (`dedup_key`),INDEX `IDX_notification_due` (`status`,`scheduled_at`),PRIMARY KEY (`id`),CONSTRAINT `FK_notification_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE)");
+ }
+ public async down(q:QueryRunner):Promise<void>{await q.query('DROP TABLE `notification_jobs`');await q.query('DROP TABLE `push_tokens`');await q.query("ALTER TABLE `users` DROP COLUMN `reading_reminders_enabled`,DROP COLUMN `club_notifications_enabled`,DROP COLUMN `daily_goal_pages`,DROP COLUMN `theme`");await q.query("ALTER TABLE `reading_sessions` DROP COLUMN `created_at`");}
+}

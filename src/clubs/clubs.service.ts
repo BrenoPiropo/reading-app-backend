@@ -1,0 +1,173 @@
+import { NotFoundException, BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { randomBytes } from 'crypto';
+import { ClubVisibility, Club } from './entities/club.entity';
+import { ClubRole, ClubMember } from './entities/club-member.entity';
+import { ClubMeeting } from './entities/club-meeting.entity';
+import { ClubGoal } from './entities/club-goal.entity';
+import { ClubMessage } from './entities/club-message.entity';
+import { ClubBookStatus, ClubBook } from './entities/club-book.entity';
+import { ClubReadingProgress } from './entities/club-reading-progress.entity';
+import { NotificationsService } from '../notifications/notifications.service';
+import { CreateClubBookDto } from './dto/create-club-book.dto';
+import { UpdateClubDto } from './dto/update-club.dto';
+import { CreateClubDto } from './dto/create-club.dto';
+import { CreateMeetingDto } from './dto/create-meeting.dto';
+import { CreateGoalDto } from './dto/create-goal.dto';
+
+@Injectable()
+export class ClubsService {
+  constructor(
+    @InjectRepository(Club) private readonly clubs: Repository<Club>,
+    @InjectRepository(ClubMember) private readonly members: Repository<ClubMember>,
+    @InjectRepository(ClubMeeting) private readonly meetings: Repository<ClubMeeting>,
+    @InjectRepository(ClubGoal) private readonly goals: Repository<ClubGoal>,
+    @InjectRepository(ClubMessage) private readonly messages: Repository<ClubMessage>,
+    @InjectRepository(ClubBook) private readonly clubBooks: Repository<ClubBook>,
+    @InjectRepository(ClubReadingProgress) private readonly progress: Repository<ClubReadingProgress>,
+    private readonly notifications: NotificationsService
+  ) {}
+
+  private code() { return randomBytes(6).toString('base64url').slice(0, 8).toUpperCase(); }
+
+  async findPublic() {
+        return this.clubs.find({ where: { visibility: ClubVisibility.PUBLIC }, relations: ['members'], order: { createdAt: 'DESC' } });
+    }
+
+  async findForUser(userId: number) {
+        return this.clubs.createQueryBuilder('club')
+            .innerJoin('club.members', 'membership', 'membership.userId = :userId', { userId })
+            .leftJoinAndSelect('club.members', 'members')
+            .leftJoinAndSelect('club.meetings', 'meetings')
+            .leftJoinAndSelect('club.goals', 'goals')
+            .orderBy('club.updatedAt', 'DESC').getMany();
+    }
+
+  async create(dto: CreateClubDto, userId: number) {
+        const club = await this.clubs.save(this.clubs.create({
+            name: dto.name, genre: dto.genre, description: dto.description, readingPeriod: dto.readingPeriod.toUpperCase() as Club['readingPeriod'],
+            currentBook: dto.currentBook, avatarUrl: dto.avatarUrl, coverUrl: dto.coverImage || 'https://images.unsplash.com/photo-1495446815901-a7297e633e8d?w=900',
+            visibility: dto.visibility,
+            inviteCode: dto.visibility === ClubVisibility.PRIVATE ? this.code() : null,
+        }));
+        await this.members.save(this.members.create({ clubId: club.id, userId, role: ClubRole.LEADER }));
+        return this.findOne(club.id);
+    }
+
+  async update(clubId: string, dto: UpdateClubDto) {
+        const club = await this.findOne(clubId);
+        this.clubs.merge(club, {
+            ...(dto.name ? { name: dto.name } : {}),
+            ...(dto.genre ? { genre: dto.genre } : {}),
+            ...(dto.description ? { description: dto.description } : {}),
+            ...(dto.currentBook ? { currentBook: dto.currentBook } : {}),
+            ...(dto.coverImage ? { coverUrl: dto.coverImage } : {}),
+            ...(dto.visibility ? { visibility: dto.visibility.toUpperCase() as ClubVisibility } : {}),
+            ...(dto.readingPeriod ? { readingPeriod: dto.readingPeriod.toUpperCase() as Club['readingPeriod'] } : {}),
+        });
+        return this.clubs.save(club);
+    }
+
+  async authorizeReading(clubId: string) { const club = await this.findOne(clubId); club.readingAuthorized = true; return this.clubs.save(club); }
+
+  async completeGoal(clubId: string, goalId: string, userId: number) { const goal = await this.goals.findOne({ where: { id: goalId, clubId } }); if (!goal)
+        throw new NotFoundException('Meta não encontrada.'); const ids = (goal.completedUserIds || []).map(Number); goal.completedUserIds = ids.includes(userId) ? ids.filter(id => id !== userId) : [...ids, userId]; return this.goals.save(goal); }
+
+  async getMessages(clubId: string, userId: number) { await this.assertMember(clubId, userId); return this.messages.find({ where: { clubId }, relations: ['user'], order: { createdAt: 'ASC' }, take: 200 }); }
+
+  async createMessage(clubId: string, userId: number, content: string) { await this.assertMember(clubId, userId); const message = await this.messages.save(this.messages.create({ clubId, userId, content })); return this.messages.findOne({ where: { id: message.id }, relations: ['user'] }); }
+
+  private async assertMember(clubId: string, userId: number) { if (!(await this.members.findOne({ where: { clubId, userId } })))
+        throw new BadRequestException('Você precisa ser membro do clube.'); }
+
+  async findOneForMember(id: string, userId: number) { await this.assertMember(id, userId); return this.findOne(id); }
+
+  async joinPublic(clubId: string, userId: number) {
+        const club = await this.clubs.findOne({ where: { id: clubId, visibility: ClubVisibility.PUBLIC } });
+        if (!club)
+            throw new NotFoundException('Clube público não encontrado.');
+        if (await this.members.findOne({ where: { clubId, userId } }))
+            throw new ConflictException('Você já participa deste clube.');
+        await this.members.save(this.members.create({ clubId, userId, role: ClubRole.MEMBER }));
+        return this.findOne(clubId);
+    }
+
+  async joinPrivateClub(inviteCode: string, userId: number) {
+        const club = await this.clubs.findOne({ where: { inviteCode: inviteCode.toUpperCase() } });
+        if (!club)
+            throw new NotFoundException('Código de convite inválido ou expirado.');
+        if (await this.members.findOne({ where: { clubId: club.id, userId } }))
+            throw new ConflictException('Você já é membro deste clube.');
+        return this.members.save(this.members.create({ clubId: club.id, userId, role: ClubRole.MEMBER }));
+    }
+
+  async findOne(id: string) {
+        const club = await this.clubs.findOne({ where: { id }, relations: ['members', 'members.user', 'meetings', 'goals'] });
+        if (!club)
+            throw new NotFoundException(`Clube com ID ${id} não encontrado.`);
+        const [books, readingProgress] = await Promise.all([
+            this.clubBooks.find({ where: { clubId: id }, order: { createdAt: 'DESC' } }),
+            this.progress.find({ where: { clubId: id }, relations: ['user'], order: { percentage: 'DESC' } }),
+        ]);
+        return { ...club, currentReading: books.find(book => book.status === ClubBookStatus.CURRENT) || null, history: books.filter(book => book.status === ClubBookStatus.COMPLETED), readingProgress };
+    }
+
+  async addBook(clubId: string, dto: CreateClubBookDto) {
+        await this.findOne(clubId);
+        const result = await this.clubBooks.manager.transaction(async (manager) => {
+            const repository = manager.getRepository(ClubBook);
+            await manager.getRepository(Club).createQueryBuilder('club').setLock('pessimistic_write').where('club.id=:clubId', { clubId }).getOneOrFail();
+            const active = await repository.createQueryBuilder('book').setLock('pessimistic_write').where('book.clubId=:clubId AND book.status=:status', { clubId, status: ClubBookStatus.CURRENT }).getOne();
+            if (active) {
+                active.status = ClubBookStatus.COMPLETED;
+                active.completedAt = new Date().toISOString().slice(0, 10);
+                await repository.save(active);
+            }
+            const book = await repository.save(repository.create({ ...dto, clubId, status: ClubBookStatus.CURRENT, startedAt: new Date().toISOString().slice(0, 10), completedAt: null }));
+            return { book, previous: active };
+        });
+        if (result.previous)
+            await this.notifications.notifyClub(clubId, 'CLUB_BOOK_FINISHED', `A leitura de ${result.previous.title} foi concluída no clube. Confira o histórico!`, { clubId, bookId: result.previous.id }, result.previous.id);
+        await this.notifications.notifyClub(clubId, 'CLUB_BOOK_NEW', `O administrador adicionou ${result.book.title} ao clube!`, { clubId, bookId: result.book.id }, result.book.id);
+        return result.book;
+    }
+
+  async updateProgress(clubId: string, userId: number, currentPage: number) {
+        await this.assertMember(clubId, userId);
+        const book = await this.clubBooks.findOne({ where: { clubId, status: ClubBookStatus.CURRENT } });
+        if (!book)
+            throw new NotFoundException('Não há livro em leitura atualmente.');
+        if (currentPage > book.totalPages)
+            throw new BadRequestException('Este livro tem apenas ' + book.totalPages + ' páginas.');
+        const percentage = book.totalPages > 0 ? (currentPage / book.totalPages) * 100 : 0;
+        let item = await this.progress.findOne({ where: { clubId, clubBookId: book.id, userId } });
+        if (!item)
+            item = this.progress.create({ clubId, clubBookId: book.id, userId, currentPage, percentage });
+        else {
+            item.currentPage = currentPage;
+            item.percentage = percentage;
+        }
+        return this.progress.save(item);
+    }
+
+  async removeMember(clubId: string, memberId: string) { const member = await this.members.findOne({ where: { id: memberId, clubId } }); if (!member)
+        throw new NotFoundException('Membro não encontrado neste clube.'); if (member.role === ClubRole.LEADER)
+        throw new BadRequestException('O líder não pode ser removido.'); await this.members.remove(member); }
+
+  async createMeeting(clubId: string, dto: CreateMeetingDto) {
+        await this.findOne(clubId);
+        const book = await this.clubBooks.findOne({ where: { clubId, status: ClubBookStatus.CURRENT } });
+        const meeting = await this.meetings.save(this.meetings.create({ clubId, clubBookId: book?.id, title: dto.title, meetingUrl: dto.meetingUrl, scheduledDate: dto.date, scheduledTime: dto.time }));
+        await this.notifications.notifyClub(clubId, 'CLUB_MEETING_NEW', `Uma nova reunião foi marcada no seu clube para ${dto.date} às ${dto.time}.`, { clubId, meetingId: meeting.id }, meeting.id);
+        await this.notifications.scheduleMeetingReminder(clubId, meeting.id, dto.date, dto.time);
+        return meeting;
+    }
+
+  async createGoal(clubId: string, dto: CreateGoalDto) { await this.findOne(clubId); const book = await this.clubBooks.findOne({ where: { clubId, status: ClubBookStatus.CURRENT } }); if (!book)
+        throw new BadRequestException('Defina o livro atual antes de criar metas.'); return this.goals.save(this.goals.create({ clubId, clubBookId: book.id, description: dto.description?.trim() || `${dto.amount} ${dto.type}${dto.weekLabel ? ` • ${dto.weekLabel}` : ''}`, deadline: dto.endDate, completedUserIds: [] })); }
+
+  async getCompletedGoalUsers(clubId: string, goalId: string) { const goal = await this.goals.findOne({ where: { id: goalId, clubId } }); if (!goal)
+        throw new NotFoundException('Meta de leitura não encontrada.'); return { goalId: goal.id, completedUserIds: goal.completedUserIds || [] }; }
+
+}
