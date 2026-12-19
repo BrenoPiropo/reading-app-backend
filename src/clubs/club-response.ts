@@ -30,7 +30,7 @@ export const bookView = (row: ClubBook) => ({
 });
 export const meetingView = (row: ClubMeeting) => ({
   id: row.id, clubId: row.clubId, clubBookId: row.clubBookId, title: row.title,
-  meetingUrl: row.meetingUrl, scheduledDate: row.scheduledDate, scheduledTime: row.scheduledTime,
+  meetingUrl: row.meetingUrl, scheduledDate: row.scheduledDate, scheduledTime: row.scheduledTime, timeZone: row.timeZone,
   createdAt: row.createdAt,
 });
 export function completedMemberIds(goal: ClubGoal, members: ClubMember[]): number[] {

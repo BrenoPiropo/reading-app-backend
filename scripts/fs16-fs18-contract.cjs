@@ -1,0 +1,72 @@
+const assert=require('node:assert/strict');
+const {randomBytes,randomUUID}=require('node:crypto');
+async function verifyGamificationPush(request,conn,db,NotificationsService){
+  const suffix=randomUUID(),password='TestSecurity123!';
+  const a=await request('/auth/register',201,'POST',{name:'XP A',email:'xp-a-'+suffix+'@example.test',password});
+  const b=await request('/auth/register',201,'POST',{name:'XP B',email:'xp-b-'+suffix+'@example.test',password});
+  const t=a.access_token,tb=b.access_token,uid=a.user.id;
+  const book=await request('/books',201,'POST',{title:'XP book '+suffix,author:'Writer',totalPages:100},t);
+  await request('/users/me/privacy',200,'PATCH',{publicProfile:true},t);
+  const session=await request('/sessions',201,'POST',{bookId:book.id,startPage:1,endPage:100,readAt:'2026-12-19'},t);
+  const rank=await request('/gamification/leaderboard',200,'GET',undefined,tb);
+  assert.ok(rank.find(u=>u.id===uid).totalXp>0,'rank must update before GET profile');
+  const [before]=await conn.query('SELECT total_xp,updated_at,reconciled_at FROM gamification_profiles WHERE user_id=?',[uid]);
+  const p=await request('/gamification/profile',200,'GET',undefined,t);
+  assert.equal(p.stats.uniquePagesRead,100);
+  await request('/gamification/profile',200,'GET',undefined,t);
+  const [after]=await conn.query('SELECT total_xp,updated_at,reconciled_at FROM gamification_profiles WHERE user_id=?',[uid]);assert.deepEqual(before,after);
+  const repeated=await request('/sessions',201,'POST',{bookId:book.id,startPage:1,endPage:100,readAt:'2026-12-19'},t);
+  assert.equal((await request('/gamification/profile',200,'GET',undefined,t)).totalXp,p.totalXp);
+  await request('/sessions/'+repeated.id,200,'DELETE',undefined,t);
+  await request('/sessions/'+session.id,200,'PATCH',{endPage:10},t);
+  const reduced=await request('/gamification/profile',200,'GET',undefined,t);
+  assert.ok(reduced.totalXp<p.totalXp);assert.equal(reduced.stats.booksFinished,0);
+  assert.ok(!reduced.missions.find(m=>m.code==='HUNDRED_PAGES').completed);
+  await request('/sessions/'+session.id,200,'DELETE',undefined,t);
+  assert.equal((await request('/gamification/profile',200,'GET',undefined,t)).totalXp,0);
+  const key=randomBytes(32).toString('hex'),otherKey=randomBytes(32).toString('hex'),token='ExpoPushToken[FAKE_'+suffix+']';
+  await request('/notifications/tokens',201,'POST',{installationKey:key,token,platform:'android',timeZone:'America/Sao_Paulo'},t);
+  await request('/notifications/tokens',409,'POST',{installationKey:otherKey,token,platform:'android'},tb);
+  const club=await request('/clubs',201,'POST',{name:'Push '+suffix,genre:'Literatura',description:'Test push only',readingPeriod:'MONTHLY',visibility:'PUBLIC'},t);
+  let sends=0,receiptCalls=0,mode='ok',receiptMode='ok';
+  const provider={send:async()=>{sends++;if(mode==='throw')throw Error('fake');if(mode==='bad')return {status:'error',details:{error:'DeviceNotRegistered'}};return {status:'ok',id:'fake-ticket-'+sends}},receipt:async()=>{receiptCalls++;if(receiptMode==='bad')return {status:'error',details:{error:'MessageTooBig'}};if(receiptMode==='missing')return undefined;return {status:'ok'}}};
+  const first=new NotificationsService(db,provider),second=new NotificationsService(db,provider);
+  async function job(){const id=randomUUID();await conn.query("INSERT INTO notification_jobs(id,user_id,type,title,body,payload,scheduled_at,status,dedup_key) VALUES(?,?,'CLUB_BOOK_NEW','Test','Test',?,UTC_TIMESTAMP(),'pending',?)",[id,uid,JSON.stringify({clubId:club.id}),id]);return id;}
+  async function status(id){const [rows]=await conn.query('SELECT status,attempts FROM notification_jobs WHERE id=?',[id]);return rows[0].status;}
+  async function due(id){await conn.query('UPDATE notification_jobs SET scheduled_at=UTC_TIMESTAMP() WHERE id=?',[id]);await conn.query('UPDATE notification_deliveries SET next_at=UTC_TIMESTAMP() WHERE job_id=?',[id]);}
+  const j=await job();await Promise.all([first.dispatch(),second.dispatch()]);assert.equal(sends,1);assert.equal(await status(j),'pending');
+  await due(j);await Promise.all([first.dispatch(),second.dispatch()]);assert.equal(receiptCalls,1);assert.equal(sends,1);assert.equal(await status(j),'sent');
+  const crash=await job();assert.ok(await first.claim(crash,'crashed'));assert.equal(await second.claim(crash,'other'),false);await conn.query('UPDATE notification_jobs SET lease_until=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 SECOND) WHERE id=?',[crash]);await second.dispatch();assert.equal(sends,2);await due(crash);await first.dispatch();assert.equal(await status(crash),'sent');
+  const optout=await job();await request('/users/'+uid,200,'PATCH',{clubNotificationsEnabled:false},t);await first.dispatch();assert.equal(await status(optout),'cancelled');assert.equal(sends,2);await request('/users/'+uid,200,'PATCH',{clubNotificationsEnabled:true},t);
+  mode='throw';const retry=await job();await first.dispatch();assert.equal(await status(retry),'pending');const [deliveries]=await conn.query('SELECT attempts,next_at FROM notification_deliveries WHERE job_id=?',[retry]);assert.equal(deliveries[0].attempts,1);assert.ok(new Date(deliveries[0].next_at)>new Date());await due(retry);mode='bad';await first.dispatch();assert.equal(await status(retry),'failed');const [tokens]=await conn.query('SELECT is_active FROM push_tokens WHERE token=?',[token]);assert.equal(tokens[0].is_active,0);
+  await request('/notifications/tokens',201,'POST',{installationKey:key,token,platform:'android'},t);
+  mode='ok';receiptMode='missing';const missing=await job();await first.dispatch();const beforeReceipt=sends;await due(missing);await first.dispatch();assert.equal(sends,beforeReceipt);assert.equal(await status(missing),'pending');
+  receiptMode='bad';await due(missing);await first.dispatch();assert.equal(await status(missing),'failed');assert.equal(sends,beforeReceipt);
+  // Civil meeting reminder and last read date are evaluated independently of server timezone.
+  const meetingDate=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+  const meeting=await request('/clubs/'+club.id+'/meetings',201,'POST',{title:'Future meeting',date:meetingDate,time:'10:00',timeZone:'America/Sao_Paulo',meetingUrl:'https://example.test/meeting'},t);
+  const [reminders]=await conn.query("SELECT DATE_FORMAT(scheduled_at,'%Y-%m-%d %H:%i') at FROM notification_jobs WHERE dedup_key=?",['meeting-reminder:'+meeting.id+':'+uid]);
+  assert.equal(reminders[0].at,meetingDate+' 12:55');
+  const simulated=new Date(meetingDate+'T13:00:00Z');
+  await conn.query('UPDATE users SET created_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 10 DAY) WHERE id=?',[uid]);
+  const yesterday=new Date(simulated.getTime()-86400000).toISOString().slice(0,10);
+  const recent=await request('/sessions',201,'POST',{bookId:book.id,startPage:1,endPage:1,readAt:yesterday},t);
+  await first.enqueueInactive(simulated);
+  const inactivityKey='inactivity:'+uid+':'+meetingDate;
+  const [excluded]=await conn.query('SELECT id FROM notification_jobs WHERE dedup_key=?',[inactivityKey]);assert.equal(excluded.length,0);
+  await request('/sessions/'+recent.id,200,'DELETE',undefined,t);
+  await first.enqueueInactive(simulated);
+  const [included]=await conn.query('SELECT id FROM notification_jobs WHERE dedup_key=?',[inactivityKey]);assert.equal(included.length,1);
+  await request('/notifications/tokens',201,'POST',{installationKey:key,token,platform:'android'},tb);
+  const [binding]=await conn.query('SELECT user_id FROM push_tokens WHERE token=?',[token]);assert.equal(binding[0].user_id,b.user.id);
+  await request('/notifications/tokens',200,'DELETE',{installationKey:key},t);
+  const [active]=await conn.query('SELECT is_active FROM push_tokens WHERE token=?',[token]);assert.equal(active[0].is_active,1);
+  await request('/notifications/installation',200,'DELETE',{installationKey:otherKey});
+  await request('/notifications/installation',200,'DELETE',{installationKey:key});
+  const [revoked]=await conn.query('SELECT is_active FROM push_tokens WHERE token=?',[token]);assert.equal(revoked[0].is_active,0);
+  await request('/notifications/tokens',201,'POST',{installationKey:key,token,platform:'android'},tb);
+  await request('/auth/logout',204,'POST',undefined,tb);
+  const [valid]=await conn.query('SELECT COUNT(*) total FROM push_tokens t JOIN users u ON u.id=t.user_id WHERE t.token=? AND t.auth_version=u.auth_version AND t.is_active=1',[token]);assert.equal(Number(valid[0].total),0);
+  console.log('FS16-18: XP mutation/rank/read-only/revocation, two workers, receipts, crash recovery, retry, opt-out, invalid token, installation transfer and logout verified.');
+}
+module.exports={verifyGamificationPush};

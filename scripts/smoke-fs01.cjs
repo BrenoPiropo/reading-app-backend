@@ -50,6 +50,16 @@ async function main() {
       const text = await response.text();
       return text ? JSON.parse(text) : undefined;
     };
+    if (process.argv.includes('--gamification-push')) {
+      const options={host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME};
+      const conn=await require('mysql2/promise').createConnection(options);
+      const {DataSource}=require('typeorm');
+      const db=new DataSource({type:'mysql',host:options.host,port:options.port,username:options.user,password:options.password,database:options.database,timezone:'Z'});
+      await db.initialize();
+      try { await require('./fs16-fs18-contract.cjs').verifyGamificationPush(authRequest,conn,db,require('../dist/notifications/notifications.service.js').NotificationsService); }
+      finally { await db.destroy();await conn.end(); }
+      return;
+    }
     if (process.argv.includes('--security-clubs')) {
       const conn = await require('mysql2/promise').createConnection({
         host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER,

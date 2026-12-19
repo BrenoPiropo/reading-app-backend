@@ -33,6 +33,9 @@ export class User {
   @Column({ name: 'reading_reminders_enabled', default: true })
   readingRemindersEnabled: boolean;
 
+  @Column({ name: 'time_zone', length: 64, default: 'America/Sao_Paulo' })
+  timeZone?: string;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

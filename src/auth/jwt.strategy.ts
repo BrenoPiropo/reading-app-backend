@@ -33,6 +33,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!Number.isSafeInteger(payload.sub) || !Number.isSafeInteger(payload.version) || !Number.isSafeInteger(payload.exp) || !Number.isSafeInteger(payload.iat)) throw new UnauthorizedException();
     const user = await this.userRepository.findOne({ where: { id: payload.sub } });
     if (!user || (user.authVersion ?? 0) !== payload.version) throw new UnauthorizedException('Token inválido ou usuário não encontrado.');
-    return user;
+    return Object.assign(user, { sessionExpiry: payload.exp });
   }
 }

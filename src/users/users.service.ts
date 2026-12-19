@@ -43,7 +43,7 @@ export class UsersService {
           if (dto.email !== undefined) user.email = dto.email;
           user.authVersion = (user.authVersion ?? 0) + 1;
         }
-        for (const key of ['name', 'theme', 'dailyGoalPages', 'clubNotificationsEnabled', 'readingRemindersEnabled'] as const) {
+        for (const key of ['name', 'theme', 'dailyGoalPages', 'clubNotificationsEnabled', 'readingRemindersEnabled', 'timeZone'] as const) {
           if (dto[key] !== undefined) Object.assign(user, { [key]: dto[key] });
         }
         return privateUserView(await repo.save(user));

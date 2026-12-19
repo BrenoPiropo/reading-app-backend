@@ -9,6 +9,7 @@ import { ClubGoal } from './entities/club-goal.entity';
 import { ClubMessage } from './entities/club-message.entity';
 import { ClubBookStatus, ClubBook } from './entities/club-book.entity';
 import { ClubReadingProgress } from './entities/club-reading-progress.entity';
+import { DEFAULT_ZONE, meetingInstant } from '../notifications/time-policy';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateClubBookDto } from './dto/create-club-book.dto';
 import { UpdateClubDto } from './dto/update-club.dto';
@@ -252,9 +253,11 @@ export class ClubsService {
         await this.assertLeader(clubId, userId);
         await this.loadClub(clubId);
         const book = await this.clubBooks.findOne({ where: { clubId, status: ClubBookStatus.CURRENT } });
-        const meeting = await this.meetings.save(this.meetings.create({ clubId, clubBookId: book?.id, title: dto.title, meetingUrl: dto.meetingUrl, scheduledDate: dto.date, scheduledTime: dto.time }));
+        const zone = dto.timeZone ?? DEFAULT_ZONE;
+        meetingInstant(dto.date, dto.time, zone);
+        const meeting = await this.meetings.save(this.meetings.create({ clubId, clubBookId: book?.id, title: dto.title, meetingUrl: dto.meetingUrl, scheduledDate: dto.date, scheduledTime: dto.time, timeZone: zone }));
         await this.notifications.notifyClub(clubId, 'CLUB_MEETING_NEW', `Uma nova reunião foi marcada no seu clube para ${dto.date} às ${dto.time}.`, { clubId, meetingId: meeting.id }, meeting.id);
-        await this.notifications.scheduleMeetingReminder(clubId, meeting.id, dto.date, dto.time);
+        await this.notifications.scheduleMeetingReminder(clubId, meeting.id, dto.date, dto.time, zone);
         return meetingView(meeting);
     }
 

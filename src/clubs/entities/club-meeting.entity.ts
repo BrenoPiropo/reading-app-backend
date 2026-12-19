@@ -40,6 +40,9 @@ export class ClubMeeting {
   @Column({ type: 'varchar' })
   scheduledTime: string; // Formato 'HH:mm'
 
+  @Column({ name: 'time_zone', length: 64, default: 'America/Sao_Paulo' })
+  timeZone?: string;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

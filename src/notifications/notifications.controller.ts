@@ -1,2 +1,12 @@
-import { Body, Controller, Delete, Post, Request } from '@nestjs/common';import { NotificationsService } from './notifications.service';import { RegisterPushTokenDto } from './dto/register-push-token.dto';
-@Controller('notifications') export class NotificationsController{constructor(private readonly service:NotificationsService){}@Post('tokens')register(@Request()req:any,@Body()dto:RegisterPushTokenDto){return this.service.registerToken(req.user.id,dto.token,dto.platform)}@Delete('tokens')remove(@Request()req:any,@Body()dto:RegisterPushTokenDto){return this.service.removeToken(req.user.id,dto.token)}}
+import { Public } from '../auth/decorators/public.decorator';
+import { Throttle } from '@nestjs/throttler';
+import { Body,Controller,Delete,Post,Request } from '@nestjs/common';
+import { NotificationsService } from './notifications.service';
+import { RegisterPushTokenDto,RemovePushTokenDto } from './dto/register-push-token.dto';
+@Controller('notifications')
+export class NotificationsController {
+ constructor(private readonly service:NotificationsService){}
+ @Post('tokens') register(@Request()req:any,@Body()dto:RegisterPushTokenDto){return this.service.registerToken(req.user.id,dto.token,dto.platform,dto.installationKey,req.user.authVersion??0,req.user.sessionExpiry,dto.timeZone);}
+ @Public() @Throttle({default:{limit:10,ttl:60000}}) @Delete('installation') revoke(@Body()dto:RemovePushTokenDto){return this.service.revokeInstallation(dto.installationKey);}
+ @Delete('tokens') remove(@Request()req:any,@Body()dto:RemovePushTokenDto){return this.service.removeToken(req.user.id,dto.installationKey);}
+}
