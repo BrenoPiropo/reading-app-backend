@@ -42,6 +42,39 @@ async function main() {
     const protectedRoute = await fetch(`${base}/books`, { signal: AbortSignal.timeout(5000) });
     assert.equal(protectedRoute.status, 401, 'Books must require JWT.');
     console.log('Smoke FS-01: health 200, protected books 401.');
+    const authRequest = async (route, status, method = 'GET', body, token) => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      const response = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) });
+      assert.equal(response.status, status, method + ' ' + route);
+      return response.json();
+    };
+    const suffix = require('node:crypto').randomUUID();
+    const password = 'SmokeFS02-test123!';
+    const emailA = 'a-' + suffix + '@example.test';
+    const emailB = 'b-' + suffix + '@example.test';
+    const a = await authRequest('/auth/register', 201, 'POST', { name: 'Smoke A', email: emailA, password });
+    const b = await authRequest('/auth/register', 201, 'POST', { name: 'Smoke B', email: emailB, password });
+    const login = await authRequest('/auth/login', 200, 'POST', { email: emailA, password });
+    const token = login.access_token;
+    assert.ok(token && b.access_token);
+    assert.equal(login.user.id, a.user.id);
+    assert.equal(login.user.password, undefined);
+    const profile = await authRequest('/auth/profile', 200, 'GET', undefined, token);
+    assert.equal(profile.user.id, a.user.id);
+    assert.equal(profile.user.password, undefined);
+    const bookPayload = { title: 'Smoke FS02 ' + suffix, author: 'Test author', totalPages: 120, status: 'to_read' };
+    await authRequest('/books', 400, 'POST', { ...bookPayload, userId: b.user.id }, token);
+    const book = await authRequest('/books', 201, 'POST', bookPayload, token);
+    assert.equal(book.userId, a.user.id);
+    const shelf = await authRequest('/books', 200, 'GET', undefined, token);
+    assert.ok(shelf.some(item => item.id === book.id));
+    const otherShelf = await authRequest('/books', 200, 'GET', undefined, b.access_token);
+    assert.ok(!otherShelf.some(item => item.id === book.id));
+    await authRequest('/books/' + book.id, 404, 'GET', undefined, b.access_token);
+    await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
+    console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
+
   } finally {
     if (child.exitCode === null && child.signalCode === null && child.pid) {
       child.kill('SIGTERM');
