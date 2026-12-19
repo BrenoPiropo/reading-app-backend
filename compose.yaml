@@ -1,0 +1,32 @@
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?configure no .env local}
+      MYSQL_DATABASE: ${DB_NAME:?configure DB_NAME}
+      MYSQL_USER: ${DB_USER:?configure DB_USER}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?configure DB_PASSWORD}
+    command: ["--log-bin-trust-function-creators=1"]
+    volumes:
+      - reading_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      NOTIFICATIONS_WORKER_ENABLED: "false"
+    ports:
+      - "127.0.0.1:${PORT:-3000}:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+volumes:
+  reading_mysql_data:

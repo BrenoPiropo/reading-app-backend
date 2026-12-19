@@ -53,6 +53,9 @@ jobs:
           node scripts/smoke-fs01.cjs --book-catalog
           node scripts/smoke-fs01.cjs --reading-notes
           node scripts/smoke-fs01.cjs --history-order
+          node scripts/smoke-fs01.cjs --fs22-fs26
+          node scripts/smoke-fs01.cjs --data-policy
           node scripts/smoke-fs01.cjs --security-clubs
           node scripts/smoke-fs01.cjs --gamification-push
       - run: npm audit --omit=dev --audit-level=high
+      - run: docker build --tag readingapp-backend:ci .

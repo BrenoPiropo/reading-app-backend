@@ -1,0 +1,30 @@
+import { ArgumentsHost,Catch,ExceptionFilter,HttpException,Logger } from '@nestjs/common';
+import type {Request,Response,NextFunction} from 'express';
+import {randomUUID} from 'crypto';
+export function requestEvent(method:string,status:number,durationMs:number,route:unknown,requestId:string){
+ // Only registered route templates, never raw URLs or query parameters.
+ const safeRoute=typeof route==='string'&&/^\/[a-zA-Z0-9_:/-]*$/.test(route)?route:'unmatched';
+ return {event:'http_request',requestId,method,status,route:safeRoute,durationMs:Math.max(0,Math.round(durationMs))};
+}
+const logger=new Logger('HTTP');
+export function requestTelemetry(req:Request,res:Response,next:NextFunction){
+ const id=randomUUID(),start=process.hrtime.bigint();res.setHeader('X-Request-Id',id);
+ res.once('finish',()=>{
+  const event=requestEvent(req.method,res.statusCode,Number(process.hrtime.bigint()-start)/1e6,req.route?.path,id);
+  if(event.status>=500||event.durationMs>=1000)logger.warn(JSON.stringify(event));else logger.log(JSON.stringify(event));
+ });
+ next();
+}
+@Catch()
+export class SafeExceptionFilter implements ExceptionFilter{
+ catch(error:unknown,host:ArgumentsHost){
+  const res=host.switchToHttp().getResponse<Response>();
+  if(res.headersSent)return;
+  if(error instanceof HttpException&&error.getStatus()<500){
+   const status=error.getStatus(),body=error.getResponse();res.status(status).json(typeof body==='string'?{statusCode:status,message:body}:body);return;
+  }
+  // Do not print SQL errors, stack traces, request bodies, JWTs, identifiers or input.
+  const status=error instanceof HttpException?error.getStatus():500;
+  res.status(status).json({statusCode:status,message:status===503?'Service unavailable':'Internal server error'});
+ }
+}

@@ -1,7 +1,16 @@
 import { Injectable, ConflictException, NotFoundException, BadRequestException, ForbiddenException, HttpException, InternalServerErrorException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository,In } from 'typeorm';
 import * as bcrypt from 'bcrypt';
+import { Book } from '../books/entities/book.entity';
+import { Session } from '../sessions/entities/session.entity';
+import { Insight } from '../insights/entities/insight.entity';
+import { Review } from '../reviews/entities/review.entity';
+import { ClubMember,ClubRole } from '../clubs/entities/club-member.entity';
+import { ClubMessage } from '../clubs/entities/club-message.entity';
+import { ClubReadingProgress } from '../clubs/entities/club-reading-progress.entity';
+import { publicBook,sessionView,insightView,reviewView } from '../books/book-response';
+import { memberView,messageView,progressView } from '../clubs/club-response';
 import { User } from './entities/user.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -56,9 +65,32 @@ export class UsersService {
     if (!result.affected) throw new NotFoundException('Usuario nao encontrado.');
     return { publicProfile };
   }
-  async remove(id: number): Promise<void> {
-    const user = await this.userRepository.findOne({ where: { id } });
-    if (!user) throw new NotFoundException('Usuario nao encontrado.');
-    await this.userRepository.remove(user);
+  async exportOwn(id:number){
+    return this.userRepository.manager.transaction('REPEATABLE READ',async manager=>{
+      const user=await manager.getRepository(User).findOne({where:{id}});
+      if(!user)throw new NotFoundException('Usuario nao encontrado.');
+      const books=await manager.getRepository(Book).find({where:{userId:id}}),ids=books.map(b=>b.id);
+      const [sessions,insights,reviews,memberships,messages,progress]=await Promise.all([
+        ids.length?manager.getRepository(Session).find({where:{bookId:In(ids)}}):[],
+        ids.length?manager.getRepository(Insight).find({where:{bookId:In(ids)}}):[],
+        ids.length?manager.getRepository(Review).find({where:{bookId:In(ids)}}):[],
+        manager.getRepository(ClubMember).find({where:{userId:id}}),
+        manager.getRepository(ClubMessage).find({where:{userId:id}}),
+        manager.getRepository(ClubReadingProgress).find({where:{userId:id}})
+      ]);
+      const xp=await manager.query('SELECT type,amount,created_at createdAt FROM xp_events WHERE user_id=?',[id]);
+      const missions=await manager.query('SELECT mission_code missionCode,progress,target,completed_at completedAt FROM mission_progress WHERE user_id=?',[id]);
+      return {exportedAt:new Date().toISOString(),profile:privateUserView(user),books:books.map(publicBook),sessions:sessions.map(sessionView),insights:insights.map(insightView),reviews:reviews.map(reviewView),memberships:memberships.map(memberView),messages:messages.map(messageView),progress:progress.map(progressView),xp,missions};
+    });
+  }
+  async remove(id:number,currentPassword:string):Promise<void>{
+    await this.userRepository.manager.transaction(async manager=>{
+      const repo=manager.getRepository(User),user=await repo.createQueryBuilder('u').addSelect('u.password').where('u.id = :id',{id}).setLock('pessimistic_write').getOne();
+      if(!user)throw new NotFoundException('Usuario nao encontrado.');
+      if(!currentPassword||Buffer.byteLength(currentPassword,'utf8')>72||!await bcrypt.compare(currentPassword,user.password))throw new ForbiddenException('Confirme a senha atual.');
+      if(await manager.getRepository(ClubMember).count({where:{userId:id,role:ClubRole.LEADER}}))throw new ConflictException('Conta lidera clube. Resolva a lideranca com suporte antes de excluir.');
+      // The database cascades own books, sessions, notes, reviews, memberships, messages, push, XP.
+      await repo.remove(user);
+    });
   }
 }

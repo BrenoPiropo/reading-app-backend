@@ -121,5 +121,5 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
       }catch{this.logger.warn('Notification job deferred after error');const [state]=await this.db.query('SELECT attempts FROM notification_jobs WHERE id=?',[id]);await this.finish(id,owner,Number(state?.attempts)>=100?'failed':'pending','WORKER_ERROR',new Date(Date.now()+60000));}
     }
   }
-  private async tick(){if(this.running)return;this.running=true;try{await this.enqueueInactive();await this.dispatch();}catch{this.logger.warn('Notification worker failed');}finally{this.running=false;}}
+  private async tick(){if(this.running)return;this.running=true;try{await this.enqueueInactive();await this.dispatch();const [backlog]=await this.db.query("SELECT COUNT(*) total FROM notification_jobs WHERE status='pending' AND scheduled_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 5 MINUTE)");if(Number(backlog.total)>100)this.logger.warn('Notification backlog exceeds threshold');}catch{this.logger.warn('Notification worker failed');}finally{this.running=false;}}
 }
