@@ -76,6 +76,10 @@ async function main() {
     await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
     console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
     const bookB = await authRequest('/books', 201, 'POST', { ...bookPayload, title: 'Smoke FS03 B ' + suffix }, b.access_token);
+    if (process.argv.includes('--book-catalog')) {
+      await require('./fs09-contract.cjs').verifyBookCatalog(authRequest, { tokenA: token, tokenB: b.access_token, suffix });
+      return;
+    }
     if (process.argv.includes('--atomic-sessions')) {
       const conn = await require('mysql2/promise').createConnection({
         host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER,
