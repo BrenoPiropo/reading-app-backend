@@ -83,6 +83,7 @@ async function main() {
       });
       try {
         await require('./fs06-contract.cjs').verifyAtomicSessions(authRequest, { bookA: book, bookB, tokenA: token, tokenB: b.access_token }, conn);
+        await require('./fs07-contract.cjs').verifyReadingRules(authRequest, { bookA: book, tokenA: token });
       } finally { await conn.end(); }
       return;
     }

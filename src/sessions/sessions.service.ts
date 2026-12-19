@@ -7,6 +7,7 @@ import { CreateSessionDto } from './dto/create-session.dto';
 import { UpdateSessionDto } from './dto/update-session.dto';
 import { BooksService } from '../books/books.service';
 import { Book } from '../books/entities/book.entity';
+import { isCivilDate, isPage } from '../books/reading-metrics';
 import { lockOwnedBook, recalculateProgress } from '../books/book-progress';
 
 @Injectable()
@@ -14,7 +15,7 @@ export class SessionsService {
   constructor(@InjectRepository(Session) private readonly sessionRepository: Repository<Session>, private readonly booksService: BooksService) {}
 
   private validatePages(start: number, end: number, book: Book) {
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < 1 || end < start)
+    if (!isPage(start) || !isPage(end) || end < start)
       throw new BadRequestException('Invalid page range.');
     if (end > book.totalPages) throw new BadRequestException('End page exceeds total pages.');
   }
@@ -22,7 +23,9 @@ export class SessionsService {
   async create(dto: CreateSessionDto, userId: number, key?: string): Promise<Session> {
     if (key !== undefined && !/^[A-Za-z0-9_-]{1,80}$/.test(key))
       throw new BadRequestException('Invalid Idempotency-Key.');
-    const readAt = (dto.readAt || new Date().toISOString()).split('T')[0] as any;
+    if (!isCivilDate(dto.readAt)) throw new BadRequestException('Data de leitura inválida: use AAAA-MM-DD.');
+    if (dto.durationMinutes != null && !isPage(dto.durationMinutes, 0)) throw new BadRequestException('Duração inválida.');
+    const readAt = dto.readAt;
     const hash = createHash('sha256').update(JSON.stringify([dto.bookId, dto.startPage, dto.endPage, dto.durationMinutes ?? null, readAt])).digest('hex');
     return this.sessionRepository.manager.transaction('READ COMMITTED', async manager => {
       const book = await lockOwnedBook(manager, dto.bookId, userId);
@@ -81,14 +84,16 @@ export class SessionsService {
   async update(id: number, dto: UpdateSessionDto, userId: number): Promise<Session> {
     if ('bookId' in dto) throw new BadRequestException('Session book is immutable.');
     return this.mutate(id, userId, async (manager, book, session) => {
-      const start = dto.startPage ?? session.startPage;
-      const end = dto.endPage ?? session.endPage;
+      if (dto.readAt !== undefined && !isCivilDate(dto.readAt)) throw new BadRequestException('Data de leitura inválida: use AAAA-MM-DD.');
+      if (dto.durationMinutes != null && !isPage(dto.durationMinutes, 0)) throw new BadRequestException('Duração inválida.');
+      const start = dto.startPage === undefined ? Math.max(1, session.startPage) : dto.startPage;
+      const end = dto.endPage === undefined ? session.endPage : dto.endPage;
       this.validatePages(start, end, book);
       const repo = manager.getRepository(Session);
       return repo.save(repo.merge(session, {
         startPage: start, endPage: end,
         ...(dto.durationMinutes !== undefined ? { durationMinutes: dto.durationMinutes } : {}),
-        readAt: dto.readAt ? dto.readAt.split('T')[0] as any : session.readAt,
+        readAt: dto.readAt === undefined ? session.readAt : dto.readAt,
       }));
     });
   }

@@ -17,7 +17,7 @@ export class Session {
   durationMinutes: number;
 
   @Column({ type: 'date' })
-  readAt: Date;
+  readAt: string;
 
   @CreateDateColumn({name:'created_at'})
   createdAt:Date;

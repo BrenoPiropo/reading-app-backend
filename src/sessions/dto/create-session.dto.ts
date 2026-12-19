@@ -1,21 +1,20 @@
-import { IsInt, Min, IsDateString, IsOptional } from 'class-validator';
+import { IsInt, Min, Max, IsOptional, Matches, IsDateString } from 'class-validator';
+import { MAX_DB_INT } from '../../books/reading-metrics';
 
 export class CreateSessionDto {
-  @IsInt()
+  @IsInt() @Min(1) @Max(MAX_DB_INT)
   bookId: number;
 
-  @IsInt()
-  @Min(0, { message: 'A página inicial deve ser maior ou igual a 0' })
+  @IsInt() @Min(1) @Max(MAX_DB_INT)
   startPage: number;
 
-  @IsInt()
-  @Min(1, { message: 'A página final deve ser maior que 0' })
+  @IsInt() @Min(1) @Max(MAX_DB_INT)
   endPage: number;
 
-  @IsOptional()
-  @IsInt()
+  @IsOptional() @IsInt() @Min(0) @Max(MAX_DB_INT)
   durationMinutes?: number;
 
-  @IsDateString({}, { message: 'A data de leitura deve ser uma data válida' })
+  @Matches(/^[1-9]\d{3}-\d{2}-\d{2}$/)
+  @IsDateString({ strict: true })
   readAt: string;
 }
