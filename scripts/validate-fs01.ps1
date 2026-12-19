@@ -23,7 +23,7 @@ try {
     $dirty = & git -C $root status --porcelain
     if ($LASTEXITCODE -ne 0) { throw 'Não foi possível ler o status do Git.' }
     if ($dirty) { throw 'Faça commit das alterações antes da validação em clone limpo.' }
-    Invoke-Checked 'Clone limpo do commit local' { git clone --no-local --branch main $root $clone }
+    Invoke-Checked 'Clone limpo do commit local' { git clone --local --no-hardlinks --branch main $root $clone }
     Push-Location $clone
     try {
         $env:RECOVERY_BASELINE = $BaselinePath
