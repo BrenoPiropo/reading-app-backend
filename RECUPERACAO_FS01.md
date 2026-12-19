@@ -21,7 +21,7 @@ Execute em uma cópia separada do projeto, não no único backend existente. **P
 powershell -NoProfile -File .\scripts\validate-fs01.ps1 -Push
 ```
 
-O script cria um clone limpo temporário, instala as dependências do lockfile, valida a referência original, executa typecheck, lint, testes, build e verifica a sintaxe de todos os 88 módulos JavaScript. Com `-Push`, publica o commit somente se todas essas etapas locais passarem. Use `-BaselinePath` se o `dist` original estiver em outro local. Não copie `.env` para o clone.
+O script exporta o commit Git para uma cópia limpa temporária (somente arquivos versionados), instala as dependências do lockfile, valida a referência original, executa typecheck, lint, testes, build e verifica a sintaxe de todos os 88 módulos JavaScript. Com `-Push`, publica o commit somente se todas essas etapas locais passarem. Use `-BaselinePath` se o `dist` original estiver em outro local. Não copie `.env` para a cópia de validação.
 
 O teste HTTP existente usa um módulo isolado propositalmente. O CI foi ampliado para executá-lo e iniciar o backend compilado com um banco MySQL 8.0 descartável do próprio job: testa `/api/health` e a proteção JWT de `/api/books` sem token. Não usa credenciais de produção. Esse smoke test depende da inicialização da API e das migrations iniciais; ainda não foi executado no GitHub. A validação completa das regras de autorização, migrations/rollback e notificações permanece no backlog.
 

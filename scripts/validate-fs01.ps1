@@ -9,6 +9,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if (-not $BaselinePath) { $BaselinePath = Join-Path $root 'dist' }
 $BaselinePath = (Resolve-Path -LiteralPath $BaselinePath).Path
 $clone = Join-Path ([System.IO.Path]::GetTempPath()) ('readingapp-fs01-' + [guid]::NewGuid().ToString('N'))
+$archive = "$clone.zip"
 $oldBaseline = $env:RECOVERY_BASELINE
 $oldTypeScript = $env:RECOVERY_TYPESCRIPT
 
@@ -23,7 +24,10 @@ try {
     $dirty = & git -C $root status --porcelain
     if ($LASTEXITCODE -ne 0) { throw 'Não foi possível ler o status do Git.' }
     if ($dirty) { throw 'Faça commit das alterações antes da validação em clone limpo.' }
-    Invoke-Checked 'Clone limpo do commit local' { git clone --local --no-hardlinks --branch main $root $clone }
+    # Export only tracked files from the exact commit, including hidden files.
+    # Unlike copying the working tree, Git archive does not include local .env or node_modules.
+    Invoke-Checked 'Exportação limpa do commit local' { git -C $root archive --format=zip "--output=$archive" HEAD }
+    Expand-Archive -LiteralPath $archive -DestinationPath $clone
     Push-Location $clone
     try {
         $env:RECOVERY_BASELINE = $BaselinePath
