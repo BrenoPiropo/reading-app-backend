@@ -39,6 +39,14 @@ export class ClubsController {
   }
 
   @UseGuards(ClubLeaderGuard)
+  @Post(':clubId/invite/rotate')
+  rotateInvite(@Request() req:any, @Param('clubId') clubId:string) { return this.service.manageInvite(clubId, req.user.id, true); }
+
+  @UseGuards(ClubLeaderGuard)
+  @Delete(':clubId/invite')
+  revokeInvite(@Request() req:any, @Param('clubId') clubId:string) { return this.service.manageInvite(clubId, req.user.id, false); }
+
+  @UseGuards(ClubLeaderGuard)
   @Post(':clubId/books')
   addBook(@Request() request:any,@Param('clubId') clubId:string,@Body() dto:CreateClubBookDto){return this.service.addBook(clubId,dto,request.user.id);}
 

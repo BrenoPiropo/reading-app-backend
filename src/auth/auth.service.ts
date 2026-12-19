@@ -1,5 +1,7 @@
 import {
   Injectable,
+  BadRequestException,
+  InternalServerErrorException,
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -37,7 +39,8 @@ export class AuthService {
       throw new ConflictException('Este e-mail já está em uso por outra conta.');
     }
 
-    const saltRounds = 10;
+    if (Buffer.byteLength(registerDto.password, 'utf8') > 72) throw new BadRequestException('Senha excede 72 bytes.');
+    const saltRounds = 12;
     const hashedPassword = await bcrypt.hash(registerDto.password, saltRounds);
 
     const newUser = this.userRepository.create({
@@ -46,7 +49,11 @@ export class AuthService {
       password: hashedPassword,
     });
 
-    const savedUser = await this.userRepository.save(newUser);
+    let savedUser: User;
+    try { savedUser = await this.userRepository.save(newUser); } catch (error) {
+      if (error?.code === 'ER_DUP_ENTRY' || error?.driverError?.code === 'ER_DUP_ENTRY') throw new ConflictException('E-mail ja cadastrado.');
+      throw new InternalServerErrorException('Nao foi possivel cadastrar a conta.');
+    }
 
     const token = this.generateToken(savedUser);
 
@@ -61,6 +68,7 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto): Promise<AuthResponse> {
+    if (Buffer.byteLength(loginDto.password, 'utf8') > 72) throw new UnauthorizedException();
     const user = await this.userRepository
       .createQueryBuilder('user')
       .addSelect('user.password')
@@ -92,8 +100,12 @@ export class AuthService {
     };
   }
 
+  async logout(user: User): Promise<void> {
+    await this.userRepository.increment({ id: user.id, authVersion: user.authVersion ?? 0 }, 'authVersion', 1);
+  }
+
   private generateToken(user: User): string {
-    const payload = { sub: user.id, email: user.email };
+    const payload = { sub: user.id, email: user.email, version: user.authVersion ?? 0 };
     return this.jwtService.sign(payload);
   }
 }

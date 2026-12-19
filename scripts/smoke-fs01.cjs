@@ -50,6 +50,15 @@ async function main() {
       const text = await response.text();
       return text ? JSON.parse(text) : undefined;
     };
+    if (process.argv.includes('--security-clubs')) {
+      const conn = await require('mysql2/promise').createConnection({
+        host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
+      });
+      try { await require('./fs12-fs15-contract.cjs').verifySecurity(authRequest, conn, process.env.JWT_SECRET); }
+      finally { await conn.end(); }
+      return;
+    }
     const suffix = require('node:crypto').randomUUID();
     const password = 'SmokeFS02-test123!';
     const emailA = 'a-' + suffix + '@example.test';

@@ -15,8 +15,8 @@ import { User } from '../users/entities/user.entity';
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET', 'development-only-change-me'),
-        signOptions: { expiresIn: '7d' },
+        secret: config.getOrThrow<string>('JWT_SECRET'),
+        signOptions: { expiresIn: config.get<number>('JWT_TTL_SECONDS', 3600), algorithm: 'HS256' },
       }),
     }),
   ],

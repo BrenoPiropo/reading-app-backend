@@ -100,7 +100,7 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
       ],
     }).compile();
     const jwt = module.get(JwtService);
-    tokens = users.map(user => jwt.sign({ sub: user.id, email: user.email }));
+    tokens = users.map(user => jwt.sign({ sub: user.id, email: user.email, version: 0 }));
     app = module.createNestApplication();
     app.setGlobalPrefix('api');
     app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));

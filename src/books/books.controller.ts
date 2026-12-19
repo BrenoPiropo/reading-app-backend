@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Request } from '@nestjs/common';
 import { readingMetrics } from './reading-metrics';
+import { publicBook } from './book-response';
 import { Book } from './entities/book.entity';
 import { BooksService } from './books.service';
 import { CreateBookDto } from './dto/create-book.dto';
@@ -19,4 +20,4 @@ export class BooksController {
 
 function withMetrics(book: Book) { return { ...publicBook(book), readingMetrics: readingMetrics(book.totalPages, book.currentPage, book.sessions) }; }
 
-function publicBook(book: Book) { const result = { ...book }; delete result.manualKey; return result; }
+

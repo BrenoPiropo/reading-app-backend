@@ -42,7 +42,7 @@ export class SessionsService {
         }
       }
       this.validatePages(dto.startPage, dto.endPage, book);
-      const saved = await repo.save(repo.create({ ...dto, readAt }));
+      const saved = await repo.save(repo.create({ bookId: book.id, startPage: dto.startPage, endPage: dto.endPage, durationMinutes: dto.durationMinutes, readAt }));
       await recalculateProgress(manager, book);
       if (key) await manager.query(
         'INSERT INTO session_requests (book_id, request_key, payload_hash, session_id) VALUES (?, ?, ?, ?)',

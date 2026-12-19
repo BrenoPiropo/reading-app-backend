@@ -56,7 +56,7 @@ export function privateClubView(club: Club, userId: number) {
     ...publicClubView(club),
     currentBook: club.currentBook, readingAuthorized: club.readingAuthorized,
     createdAt: club.createdAt, updatedAt: club.updatedAt,
-    ...(role === ClubRole.LEADER && club.visibility === ClubVisibility.PRIVATE ? { inviteCode: club.inviteCode } : {}),
+    ...(role === ClubRole.LEADER && club.visibility === ClubVisibility.PRIVATE ? { inviteCode: club.inviteExpiresAt && club.inviteExpiresAt.getTime() > Date.now() ? club.inviteCode : null, inviteExpiresAt: club.inviteExpiresAt } : {}),
     members: members.map(memberView), meetings: (club.meetings || []).map(meetingView),
     goals: (club.goals || []).map(goal => goalView(goal, members)),
   };

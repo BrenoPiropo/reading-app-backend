@@ -1,6 +1,6 @@
 import { NotFoundException, BadRequestException, ConflictException, Injectable, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import { ClubVisibility, Club } from './entities/club.entity';
 import { ClubRole, ClubMember } from './entities/club-member.entity';
@@ -30,7 +30,27 @@ export class ClubsService {
     private readonly notifications: NotificationsService
   ) {}
 
-  private code() { return randomBytes(6).toString('base64url').slice(0, 8).toUpperCase(); }
+  private code() { return randomBytes(6).toString('hex').toUpperCase(); }
+  private issueInvite(club: Club) {
+    club.inviteCode = this.code();
+    club.inviteExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  }
+  private async lockClub(manager: EntityManager, id: string) {
+    const club = await manager.getRepository(Club).findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+    if (!club) throw new NotFoundException('Clube nao encontrado.');
+    return club;
+  }
+  private async lockedLeader(manager: EntityManager, clubId: string, userId: number) {
+    const club = await this.lockClub(manager, clubId);
+    const member = await manager.getRepository(ClubMember).findOne({ where: { clubId, userId } });
+    if (!member || member.role !== ClubRole.LEADER) throw new ForbiddenException('Apenas o lider pode realizar esta acao.');
+    return club;
+  }
+  private async addMember(manager: EntityManager, clubId: string, userId: number) {
+    const members = manager.getRepository(ClubMember);
+    if (await members.findOne({ where: { clubId, userId } })) throw new ConflictException('Voce ja participa deste clube.');
+    return members.save(members.create({ clubId, userId, role: ClubRole.MEMBER }));
+  }
 
   async findPublic() {
         const clubs = await this.clubs.find({ where: { visibility: ClubVisibility.PUBLIC }, relations: ['members'], order: { createdAt: 'DESC' } });
@@ -49,37 +69,60 @@ export class ClubsService {
     }
 
   async create(dto: CreateClubDto, userId: number) {
-        const club = await this.clubs.save(this.clubs.create({
-            name: dto.name, genre: dto.genre, description: dto.description, readingPeriod: dto.readingPeriod.toUpperCase() as Club['readingPeriod'],
-            currentBook: dto.currentBook, avatarUrl: dto.avatarUrl, coverUrl: dto.coverImage || 'https://images.unsplash.com/photo-1495446815901-a7297e633e8d?w=900',
-            visibility: dto.visibility,
-            inviteCode: dto.visibility === ClubVisibility.PRIVATE ? this.code() : null,
-        }));
-        await this.members.save(this.members.create({ clubId: club.id, userId, role: ClubRole.LEADER }));
-        return this.findOneForMember(club.id, userId);
-    }
+    const id = await this.clubs.manager.transaction(async manager => {
+      const clubs = manager.getRepository(Club);
+      const members = manager.getRepository(ClubMember);
+      const club = clubs.create({
+        name: dto.name, genre: dto.genre, description: dto.description,
+        readingPeriod: dto.readingPeriod.toUpperCase() as Club['readingPeriod'],
+        currentBook: dto.currentBook, avatarUrl: dto.avatarUrl,
+        coverUrl: dto.coverImage || 'https://images.unsplash.com/photo-1495446815901-a7297e633e8d?w=900',
+        visibility: dto.visibility, inviteCode: null, inviteExpiresAt: null,
+      });
+      if (club.visibility === ClubVisibility.PRIVATE) this.issueInvite(club);
+      const saved = await clubs.save(club);
+      await members.save(members.create({ clubId: saved.id, userId, role: ClubRole.LEADER }));
+      return saved.id;
+    });
+    return this.findOneForMember(id, userId);
+  }
 
   async update(clubId: string, dto: UpdateClubDto, userId: number) {
-        await this.assertLeader(clubId, userId);
-        const club = await this.loadClub(clubId);
-        this.clubs.merge(club, {
-            ...(dto.name ? { name: dto.name } : {}),
-            ...(dto.genre ? { genre: dto.genre } : {}),
-            ...(dto.description ? { description: dto.description } : {}),
-            ...(dto.currentBook ? { currentBook: dto.currentBook } : {}),
-            ...(dto.coverImage ? { coverUrl: dto.coverImage } : {}),
-            ...(dto.visibility ? { visibility: dto.visibility.toUpperCase() as ClubVisibility } : {}),
-            ...(dto.readingPeriod ? { readingPeriod: dto.readingPeriod.toUpperCase() as Club['readingPeriod'] } : {}),
-        });
-        await this.clubs.save(club);
-        return this.findOneForMember(clubId, userId);
-    }
+    await this.clubs.manager.transaction(async manager => {
+      const club = await this.lockedLeader(manager, clubId, userId);
+      const next = dto.visibility?.toUpperCase() as ClubVisibility | undefined;
+      if (next && next !== club.visibility) {
+        club.visibility = next;
+        club.inviteCode = null;
+        club.inviteExpiresAt = null;
+        if (next === ClubVisibility.PRIVATE) this.issueInvite(club);
+      }
+      for (const key of ['name', 'genre', 'description', 'currentBook'] as const) {
+        if (dto[key] !== undefined) club[key] = dto[key];
+      }
+      if (dto.coverImage !== undefined) club.coverUrl = dto.coverImage;
+      if (dto.readingPeriod !== undefined) club.readingPeriod = dto.readingPeriod.toUpperCase() as Club['readingPeriod'];
+      await manager.getRepository(Club).save(club);
+    });
+    return this.findOneForMember(clubId, userId);
+  }
+
+  async manageInvite(clubId: string, userId: number, rotate: boolean) {
+    await this.clubs.manager.transaction(async manager => {
+      const club = await this.lockedLeader(manager, clubId, userId);
+      if (club.visibility !== ClubVisibility.PRIVATE) throw new BadRequestException('Apenas clubes privados possuem convites.');
+      club.inviteCode = null;
+      club.inviteExpiresAt = null;
+      if (rotate) this.issueInvite(club);
+      await manager.getRepository(Club).save(club);
+    });
+    return this.findOneForMember(clubId, userId);
+  }
 
   async authorizeReading(clubId: string, userId: number) {
     await this.assertLeader(clubId, userId);
-    const club = await this.loadClub(clubId);
-    club.readingAuthorized = true;
-    await this.clubs.save(club);
+    await this.loadClub(clubId);
+    await this.clubs.update({ id: clubId }, { readingAuthorized: true });
     return this.findOneForMember(clubId, userId);
   }
 
@@ -139,23 +182,22 @@ export class ClubsService {
   }
 
   async joinPublic(clubId: string, userId: number) {
-        const club = await this.clubs.findOne({ where: { id: clubId, visibility: ClubVisibility.PUBLIC } });
-        if (!club)
-            throw new NotFoundException('Clube público não encontrado.');
-        if (await this.members.findOne({ where: { clubId, userId } }))
-            throw new ConflictException('Você já participa deste clube.');
-        await this.members.save(this.members.create({ clubId, userId, role: ClubRole.MEMBER }));
-        return this.findOneForMember(clubId, userId);
-    }
+    await this.clubs.manager.transaction(async manager => {
+      const club = await this.lockClub(manager, clubId);
+      if (club.visibility !== ClubVisibility.PUBLIC) throw new NotFoundException('Clube publico nao encontrado.');
+      await this.addMember(manager, clubId, userId);
+    });
+    return this.findOneForMember(clubId, userId);
+  }
 
   async joinPrivateClub(inviteCode: string, userId: number) {
-        const club = await this.clubs.findOne({ where: { inviteCode: inviteCode.toUpperCase() } });
-        if (!club)
-            throw new NotFoundException('Código de convite inválido ou expirado.');
-        if (await this.members.findOne({ where: { clubId: club.id, userId } }))
-            throw new ConflictException('Você já é membro deste clube.');
-        return memberView(await this.members.save(this.members.create({ clubId: club.id, userId, role: ClubRole.MEMBER })));
-    }
+    return this.clubs.manager.transaction(async manager => {
+      const code = inviteCode.toUpperCase();
+      const club = await manager.getRepository(Club).findOne({ where: { inviteCode: code, visibility: ClubVisibility.PRIVATE }, lock: { mode: 'pessimistic_write' } });
+      if (!club || !club.inviteExpiresAt || club.inviteExpiresAt.getTime() <= Date.now()) throw new NotFoundException('Codigo de convite invalido ou expirado.');
+      return memberView(await this.addMember(manager, club.id, userId));
+    });
+  }
 
   private async loadClub(id: string) {
     const club = await this.clubs.findOne({ where: { id } });

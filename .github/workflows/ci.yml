@@ -51,4 +51,5 @@ jobs:
           node scripts/smoke-fs01.cjs --atomic-sessions
           node scripts/smoke-fs01.cjs --book-catalog
           node scripts/smoke-fs01.cjs --reading-notes
+          node scripts/smoke-fs01.cjs --security-clubs
       - run: npm audit --omit=dev --audit-level=high

@@ -23,7 +23,7 @@ export class BooksService {
     const isbn = normalizeIsbn(dto.isbn);
     const editionKey = normalizeEditionKey(dto.editionKey);
     const manualKey = isbn || editionKey ? null : manualBookKey(title, author, dto.totalPages);
-    const book = this.bookRepository.create({ ...dto, title, author, isbn, editionKey, manualKey, currentPage: page,
+    const book = this.bookRepository.create({ title, author, isbn, editionKey, manualKey, totalPages: dto.totalPages, coverUrl: dto.coverUrl, currentPage: page,
       status: deriveStatus(page, dto.totalPages, dto.status ?? BookStatus.TO_READ), userId });
     try {
       return await this.bookRepository.save(book);
@@ -101,7 +101,7 @@ export class BooksService {
           manualBookKey(title,author,total) === manualBookKey(book.title,book.author,book.totalPages);
         const manualKey = isbn || editionKey ? null : unchangedManual ? book.manualKey ?? null : manualBookKey(title,author,total);
         const repo = manager.getRepository(Book);
-        return repo.save(repo.merge(book, { ...dto, title, author, isbn, editionKey, manualKey, currentPage: page,
+        return repo.save(repo.merge(book, { title, author, isbn, editionKey, manualKey, totalPages: total, ...(dto.coverUrl !== undefined ? {coverUrl: dto.coverUrl} : {}), currentPage: page,
           status: deriveStatus(page, total, dto.status ?? book.status) }));
       });
     } catch (error) {

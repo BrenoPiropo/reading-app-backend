@@ -13,7 +13,7 @@ describe('FS-04 privacy and FS-05 club authorization', () => {
   const user = { id: 1, name: 'Test reader', email: 'private@example.test', password: 'not-public' };
   const member = { id: 'm1', clubId: 'c1', role: ClubRole.LEADER, userId: 1, user } as ClubMember;
   const ordinary = { id: 'm2', clubId: 'c1', role: ClubRole.MEMBER, userId: 2, user: { ...user, id: 2 } } as ClubMember;
-  const club = { id: 'c1', name: 'Club', visibility: ClubVisibility.PRIVATE, inviteCode: 'TESTCODE', members: [member, ordinary], meetings: [], goals: [] } as Club;
+  const club = { id: 'c1', name: 'Club', visibility: ClubVisibility.PRIVATE, inviteCode: 'TESTCODE', inviteExpiresAt: new Date(Date.now() + 60000), members: [member, ordinary], meetings: [], goals: [] } as Club;
 
   it.each([undefined, null, 'true', 1])('requires explicit boolean publication (%s)', value => {
     expect(validateSync(plainToInstance(ContentVisibilityDto, { isPublic: value })).length).toBeGreaterThan(0);

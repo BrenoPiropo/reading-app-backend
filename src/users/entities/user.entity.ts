@@ -15,6 +15,9 @@ export class User {
   @Column({ unique: true })
   email: string;
 
+  @Column({ name: 'auth_version', type: 'int', unsigned: true, default: 0 })
+  authVersion?: number;
+
   @Column({ select: false })
   password: string;
 
