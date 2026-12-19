@@ -10,38 +10,28 @@ export class FeedService {
   constructor(
     @InjectRepository(Review) private readonly reviews: Repository<Review>,
     @InjectRepository(Insight) private readonly insights: Repository<Insight>,
-    @InjectRepository(Book) private readonly books: Repository<Book>,
   ) {}
 
   async findAll() {
-    const [reviews, insights, topBooks] = await Promise.all([
-      this.reviews.find({ relations: ['book', 'book.user'], order: { createdAt: 'DESC' }, take: 50 }),
-      this.insights.find({ relations: ['book', 'book.user'], order: { createdAt: 'DESC' }, take: 50 }),
-      this.books.createQueryBuilder('book')
-        .leftJoin('book.sessions', 'session')
-        .select('book.id', 'id')
-        .addSelect('book.title', 'title')
-        .addSelect('book.author', 'author')
-        .addSelect('book.coverUrl', 'coverUrl')
-        .addSelect('COUNT(session.id)', 'readsCount')
-        .groupBy('book.id')
-        .addGroupBy('book.title')
-        .addGroupBy('book.author')
-        .addGroupBy('book.coverUrl')
-        .orderBy('COUNT(session.id)', 'DESC')
-        .addOrderBy('book.createdAt', 'DESC')
-        .limit(5)
-        .getRawMany(),
+    // Only explicitly published content participates in the feed and its highlights.
+    const [reviews, insights] = await Promise.all([
+      this.reviews.find({ where: { isPublic: true }, relations: ['book', 'book.user'], order: { createdAt: 'DESC' }, take: 50 }),
+      this.insights.find({ where: { isPublic: true }, relations: ['book', 'book.user'], order: { createdAt: 'DESC' }, take: 50 }),
     ]);
-
     const posts = [
-      ...reviews.map((review) => this.post('resenha', review.id, review.book, review.content || '', review.createdAt, review.rating)),
-      ...insights.map((insight) => this.post('insight', insight.id, insight.book, insight.content, insight.createdAt, 0)),
+      ...reviews.map(review => this.post('resenha', review.id, review.book, review.content || '', review.createdAt, review.rating)),
+      ...insights.map(insight => this.post('insight', insight.id, insight.book, insight.content, insight.createdAt, 0)),
     ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 50);
 
+    const highlights = new Map<number, (typeof posts)[number]['book'] & { publicPostsCount: number }>();
+    for (const post of posts) {
+      const existing = highlights.get(post.book.id);
+      if (existing) existing.publicPostsCount++;
+      else highlights.set(post.book.id, { ...post.book, publicPostsCount: 1 });
+    }
     return {
       posts: posts.map(({ createdAt, ...post }) => ({ ...post, createdAt: createdAt.toISOString() })),
-      topBooks: topBooks.map((book) => ({ ...book, id: Number(book.id), readsCount: Number(book.readsCount) })),
+      topBooks: [...highlights.values()].sort((a, b) => b.publicPostsCount - a.publicPostsCount).slice(0, 5),
     };
   }
 

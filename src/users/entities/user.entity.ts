@@ -9,6 +9,9 @@ export class User {
   @Column()
   name: string;
 
+  @Column({ name: 'public_profile', default: false })
+  publicProfile: boolean;
+
   @Column({ unique: true })
   email: string;
 

@@ -47,7 +47,8 @@ async function main() {
       if (token) headers.Authorization = 'Bearer ' + token;
       const response = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) });
       assert.equal(response.status, status, method + ' ' + route);
-      return response.json();
+      const text = await response.text();
+      return text ? JSON.parse(text) : undefined;
     };
     const suffix = require('node:crypto').randomUUID();
     const password = 'SmokeFS02-test123!';
@@ -75,6 +76,13 @@ async function main() {
     await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
     console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
     const bookB = await authRequest('/books', 201, 'POST', { ...bookPayload, title: 'Smoke FS03 B ' + suffix }, b.access_token);
+    if (process.argv.includes('--privacy-clubs')) {
+      await require('./fs04-fs05-contract.cjs').verifyPrivacyClubs(authRequest, {
+        bookA: book, bookB, tokenA: token, tokenB: b.access_token,
+        userA: a.user.id, userB: b.user.id, suffix,
+      });
+      return;
+    }
     await require('./fs03-contract.cjs').verifyOwnership(authRequest, {
       bookA: book, bookB, tokenA: token, tokenB: b.access_token, suffix,
     });

@@ -44,5 +44,7 @@ jobs:
           DB_NAME: readingapp_fs01_ci
           JWT_SECRET: ci-only-not-for-production-fs01-1234567890
           CORS_ORIGINS: http://localhost:3100
-        run: node scripts/smoke-fs01.cjs
+        run: |
+          node scripts/smoke-fs01.cjs
+          node scripts/smoke-fs01.cjs --privacy-clubs
       - run: npm audit --omit=dev --audit-level=high

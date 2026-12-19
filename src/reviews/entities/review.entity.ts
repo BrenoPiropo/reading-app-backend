@@ -3,6 +3,9 @@ import { Book } from '../../books/entities/book.entity';
 
 @Entity('reviews')
 export class Review {
+  @Column({ name: 'is_public', default: false })
+  isPublic: boolean;
+
   @PrimaryGeneratedColumn()
   id: number;
 

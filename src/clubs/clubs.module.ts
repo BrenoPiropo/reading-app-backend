@@ -10,6 +10,7 @@ import { ClubBook } from './entities/club-book.entity';
 import { ClubReadingProgress } from './entities/club-reading-progress.entity';
 import { ClubMessage } from './entities/club-message.entity';
 import { ClubLeaderGuard } from './guards/club-leader.guard';
+import { ClubMemberGuard } from './guards/club-member.guard';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
@@ -17,7 +18,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
             TypeOrmModule.forFeature([Club, ClubMember, ClubMeeting, ClubGoal, ClubMessage, ClubBook, ClubReadingProgress]), NotificationsModule,
         ],
         controllers: [ClubsController],
-        providers: [ClubsService, ClubLeaderGuard],
+        providers: [ClubsService, ClubLeaderGuard, ClubMemberGuard],
         exports: [ClubsService],
     })
 export class ClubsModule {

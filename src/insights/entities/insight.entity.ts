@@ -4,6 +4,9 @@ import { Session } from '../../sessions/entities/session.entity';
 
 @Entity('insights')
 export class Insight {
+  @Column({ name: 'is_public', default: false })
+  isPublic: boolean;
+
   @PrimaryGeneratedColumn()
   id: number;
 

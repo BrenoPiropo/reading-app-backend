@@ -25,6 +25,7 @@ export class InsightsService {
     }
     return this.repository.save(this.repository.create({
       bookId: book.id,
+      isPublic: false,
       sessionId: dto.sessionId ?? null,
       page: dto.page ?? dto.pageNumber ?? null,
       content: dto.content || dto.quote || '',
@@ -49,9 +50,18 @@ export class InsightsService {
       throw new BadRequestException('Os vínculos do insight são imutáveis.');
     }
     return this.repository.save(this.repository.merge(item, {
+      isPublic: false,
       content: dto.content || dto.quote || item.content,
       page: dto.page ?? dto.pageNumber ?? item.page,
     }));
+  }
+
+  async setVisibility(id: number, userId: number, isPublic: boolean) {
+    if (typeof isPublic !== 'boolean') throw new BadRequestException('Informe a visibilidade explicitamente.');
+    const item = await this.findOne(id, userId);
+    const result = await this.repository.update({ id: item.id, bookId: item.bookId }, { isPublic });
+    if (!result.affected) throw new NotFoundException('Conteúdo não encontrado.');
+    return { id: item.id, isPublic };
   }
 
   async remove(id: number, userId: number) {

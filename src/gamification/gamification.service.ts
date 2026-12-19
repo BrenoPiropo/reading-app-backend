@@ -24,6 +24,15 @@ export class GamificationService {
   await this.db.query('UPDATE gamification_profiles SET total_xp=(SELECT COALESCE(SUM(amount),0) FROM xp_events WHERE user_id=?),updated_at=NOW() WHERE user_id=?',[userId,userId]);
  }
  async profile(userId:number){await this.synchronize(userId);const [profile]=await this.db.query('SELECT total_xp totalXp FROM gamification_profiles WHERE user_id=?',[userId]);const [stats]=await this.db.query("SELECT COUNT(*) totalBooks,SUM(status='finished' OR (total_pages>0 AND current_page>=total_pages)) booksFinished,COALESCE(SUM(LEAST(current_page,total_pages)),0) totalPagesRead FROM books WHERE users_Id=?",[userId]);const progress=await this.db.query('SELECT mission_code missionCode,progress,target,completed_at completedAt FROM mission_progress WHERE user_id=?',[userId]);const totalXp=Number(profile?.totalXp||0);const rank=[...RANKS].reverse().find(item=>totalXp>=item.minXp)||RANKS[0];const next=RANKS.find(item=>item.minXp>totalXp)||null;const definitions=await this.definitions();return {totalXp,rank,nextRank:next,rankProgress:next?Math.round(((totalXp-rank.minXp)/(next.minXp-rank.minXp))*100):100,stats:{totalBooks:Number(stats?.totalBooks||0),booksFinished:Number(stats?.booksFinished||0),totalPagesRead:Number(stats?.totalPagesRead||0)},missions:definitions.map(item=>{const saved=progress.find((p:any)=>p.missionCode===item.code);return {...item,progress:Number(saved?.progress||0),completed:!!saved?.completedAt};})};}
- async publicProfile(userId:number){const [user]=await this.db.query('SELECT id,name,created_at createdAt FROM users WHERE id=?',[userId]);if(!user)throw new NotFoundException('Leitor não encontrado.');const [gamification,books]=await Promise.all([this.profile(userId),this.db.query("SELECT id,title,author,total_pages totalPages,current_page currentPage,status,cover_url coverUrl FROM books WHERE users_Id=? ORDER BY created_at DESC LIMIT 50",[userId])]);return {user,gamification,books};}
- async leaderboard(limit=20){return this.db.query('SELECT u.id,u.name,g.total_xp totalXp FROM gamification_profiles g INNER JOIN users u ON u.id=g.user_id ORDER BY g.total_xp DESC,u.id ASC LIMIT ?',[Math.min(100,Math.max(1,limit))]);}
+ async publicProfile(userId: number) {
+  const [user] = await this.db.query('SELECT u.id,u.name,COALESCE(g.total_xp,0) totalXp FROM users u LEFT JOIN gamification_profiles g ON g.user_id=u.id WHERE u.id=? AND u.public_profile=1',[userId]);
+  if (!user) throw new NotFoundException('Leitor não encontrado.');
+  const totalXp = Number(user.totalXp || 0);
+  const rank = [...RANKS].reverse().find(item => totalXp >= item.minXp) || RANKS[0];
+  return { user: { id: user.id, name: user.name }, gamification: { totalXp, rank } };
+ }
+ async leaderboard(limit=20) {
+  const rows = await this.db.query('SELECT u.id,u.name,g.total_xp totalXp FROM gamification_profiles g INNER JOIN users u ON u.id=g.user_id WHERE u.public_profile=1 ORDER BY g.total_xp DESC,u.id ASC LIMIT ?',[Math.min(100,Math.max(1,Math.trunc(limit)))]);
+  return rows.map(row => ({ id: row.id, name: row.name, totalXp: Number(row.totalXp) }));
+ }
 }

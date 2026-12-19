@@ -1,4 +1,4 @@
-import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import { Injectable, ConflictException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -32,6 +32,13 @@ export class UsersService {
     const password = dto.password ? await bcrypt.hash(dto.password, 12) : undefined;
     this.userRepository.merge(user, { ...dto, ...(password ? { password } : {}) });
     return this.userRepository.save(user);
+  }
+
+  async setPrivacy(id: number, publicProfile: boolean) {
+    if (typeof publicProfile !== 'boolean') throw new BadRequestException('Informe a visibilidade explicitamente.');
+    const result = await this.userRepository.update({ id }, { publicProfile });
+    if (!result.affected) throw new NotFoundException('Usuário não encontrado.');
+    return { publicProfile };
   }
 
   async remove(id: number): Promise<void> {
