@@ -1,0 +1,358 @@
+{
+  "algorithm": "sha256",
+  "source": "original compiled JavaScript preserved before recovery",
+  "files": [
+    {
+      "path": "app.controller.js",
+      "sha256": "9853f449c477906829e8c476725fb896b0b183f6aa3a191f6e2ba248b180d09d"
+    },
+    {
+      "path": "app.module.js",
+      "sha256": "8ffe07f4994864ed016288ad6314274d496fc33dff52529749a922f021b2b610"
+    },
+    {
+      "path": "app.service.js",
+      "sha256": "f3a277e677e982a185eaddb90c6b29bd5bf8952291c4a8a0f9a01dc9dc5ce746"
+    },
+    {
+      "path": "auth/auth.controller.js",
+      "sha256": "7c62dbe9e3239ecf240cccf7c089db8e847342b3b189c056d1b2f58cdc93feab"
+    },
+    {
+      "path": "auth/auth.module.js",
+      "sha256": "932d8ac17625a99d935327cf90276595c9c8a70dff3c94e0dd808a7e45bf7bc2"
+    },
+    {
+      "path": "auth/auth.service.js",
+      "sha256": "78bad8804a9f084d1ab638cc89d9ab4c957312a23b51d36231e388bc32191494"
+    },
+    {
+      "path": "auth/decorators/public.decorator.js",
+      "sha256": "c0d82bb7ebc81926c984dbd8dcb12ca0dc639b56c103f511e0c35ce1958d7634"
+    },
+    {
+      "path": "auth/dto/login.dto.js",
+      "sha256": "7310c77b570e3986da5c10165a74c83786e7686cf65aa3e24909106989a738d9"
+    },
+    {
+      "path": "auth/dto/register.dto.js",
+      "sha256": "c404912256b2884ea55de0e243a105accab19ffdb0cd291f66f1b8f8639c038e"
+    },
+    {
+      "path": "auth/guards/jwt-auth.guard.js",
+      "sha256": "3d02f5a66fb00fa6115030fcbad96d3999bccf693aa33228206237edb2c34c65"
+    },
+    {
+      "path": "auth/jwt.strategy.js",
+      "sha256": "d727c10ecc61cb112f46aedebe6ff021a9391ddb4c64c7a5266f0d16ae1a5546"
+    },
+    {
+      "path": "books/books.controller.js",
+      "sha256": "42c364e34356679f184f865b6095f1d8de36a4eb901d5913ea075baeb3f06d67"
+    },
+    {
+      "path": "books/books.module.js",
+      "sha256": "c41cece3fd66b41b205c9b5d135ed08d2d7a1a977919775b6ec5cd56a1af7a3e"
+    },
+    {
+      "path": "books/books.service.js",
+      "sha256": "b2f47069665d135f1aca6e8a07586a8722c3b1f4b268baad3558e2533501204b"
+    },
+    {
+      "path": "books/dto/add-external-book.dto.js",
+      "sha256": "427dbcc5ec72e04e88cc64a68206644589bda282762e0e2b07dbec9e42000b7f"
+    },
+    {
+      "path": "books/dto/create-book.dto.js",
+      "sha256": "661223e49734678841d7977877f48ce09e4245aede8d564f99a4d7183bda4d2b"
+    },
+    {
+      "path": "books/dto/update-book.dto.js",
+      "sha256": "299e3fcb797e0e5140a767ef634252d6c4dd78467be2e6c30cd2165f89511fb4"
+    },
+    {
+      "path": "books/entities/book.entity.js",
+      "sha256": "85b6c8f80373dda03f4d68818983da1f075e1116143877cc0e6688c8bfce637e"
+    },
+    {
+      "path": "clubs/clubs.controller.js",
+      "sha256": "eb3b6bf93cad8a26a6c33006f6b707e47c70652fa5f14b526568b59d1fe3272d"
+    },
+    {
+      "path": "clubs/clubs.module.js",
+      "sha256": "8c560850a8658053ec6f60c018e33c45ecb6f8ced2374fde4add6d27af8018c6"
+    },
+    {
+      "path": "clubs/clubs.service.js",
+      "sha256": "d678ff179e181bc0783e607b74abf55f585ba36ed5f2c9b2281aa9265af0d4e3"
+    },
+    {
+      "path": "clubs/dto/create-club-book.dto.js",
+      "sha256": "bb91b5a8a4d1d1f234c04d9243256f3bca09c8e349f28e9a8788b4354968e9c0"
+    },
+    {
+      "path": "clubs/dto/create-club.dto.js",
+      "sha256": "948c4f00c0aaaed48e3e1b9f6dbdfbd1216c6bf777f920a6f26d5058c2b10e31"
+    },
+    {
+      "path": "clubs/dto/create-goal.dto.js",
+      "sha256": "f2413bb32c72519d48d996732d083118192f073e96cf35b5a3ba8cff0923a7d1"
+    },
+    {
+      "path": "clubs/dto/create-invite.dto.js",
+      "sha256": "f8a25e1ddb3e1f55ff9d24c4e339a7d6b909d53355b6a8f0c98431c76c7a9622"
+    },
+    {
+      "path": "clubs/dto/create-meeting.dto.js",
+      "sha256": "f5ad87da3ae67169e4e8c52afdab1d0621594f6bc59b3493ee82a52f282daa9b"
+    },
+    {
+      "path": "clubs/dto/create-message.dto.js",
+      "sha256": "9103848f0645de803a55118b2be580ac8ba94c118abc31195f0c24c1906b2b48"
+    },
+    {
+      "path": "clubs/dto/join-private-club.dto.js",
+      "sha256": "cc8db673bca55cfcfdbce3e596e999463f80a00c2d0aa802a941c707702c3e6b"
+    },
+    {
+      "path": "clubs/dto/update-club.dto.js",
+      "sha256": "dcf387e9783d87131f161a8321037d21358fb09be809da53cab895f0412a1fd5"
+    },
+    {
+      "path": "clubs/dto/update-reading-progress.dto.js",
+      "sha256": "09cbfe897e90507884d28fa20425f34bc97341963a2c9e2d64a87cb3dadc4b54"
+    },
+    {
+      "path": "clubs/entities/club-book.entity.js",
+      "sha256": "ec33b047c20d00ecf2453d9eb54a02f1b57e18ff969b4c8c7fcf03209eb7dc7f"
+    },
+    {
+      "path": "clubs/entities/club-goal.entity.js",
+      "sha256": "cabb9f9e93a83a2820c4cede95aeacf44ea5223500a088ddae21f5e39e14a48d"
+    },
+    {
+      "path": "clubs/entities/club-invite.entity.js",
+      "sha256": "9eedc0ffcb8b22015321911604df5038182bb29957d2db4c6066b80c98b53b57"
+    },
+    {
+      "path": "clubs/entities/club-meeting.entity.js",
+      "sha256": "55bb84af5632ed7012535556e1b8d8066a65ac515de303cd8087839b69687d1d"
+    },
+    {
+      "path": "clubs/entities/club-member.entity.js",
+      "sha256": "7d36df74df43b15c5401ba570cafe23168f90659177f736fb8fa49e530a5a342"
+    },
+    {
+      "path": "clubs/entities/club-message.entity.js",
+      "sha256": "50f9ec77b127da9c9cf7daf85bf6bf2bd5429ebcac6ba4c3904c061dcd8a171c"
+    },
+    {
+      "path": "clubs/entities/club-reading-progress.entity.js",
+      "sha256": "d97c492e1535e81ddcb7b81cca59ed42c67f31cf21b22562ae781922ead0d1fb"
+    },
+    {
+      "path": "clubs/entities/club.entity.js",
+      "sha256": "b27459a9074d30f1c069f30dec85ac0373ffdf27b46602f73ee321884e46f264"
+    },
+    {
+      "path": "clubs/guards/club-leader.guard.js",
+      "sha256": "d36f83b137b20233c8151e2ea685c0eb29ba88b32b862eaef4c1bb0ebeb2451d"
+    },
+    {
+      "path": "config/environment.js",
+      "sha256": "51be41eef495c6c453d1315c4d793a67d27e130062427b0536c6154b5e3613fc"
+    },
+    {
+      "path": "database/data-source.js",
+      "sha256": "2cf81adf4d5661ddd2482cdee875cf1d5d75d23a8751c4caf5bf1253e8a70df2"
+    },
+    {
+      "path": "database/migrations/2026081200001-InitialProductionSchema.js",
+      "sha256": "3f704392e5ee4df9026db6e2d790354c92e4272b41d5828b0a5510d6c2f728d9"
+    },
+    {
+      "path": "database/migrations/2026081200002-AddCurrentPageToBooks.js",
+      "sha256": "d298d675adbd361ecf43570658cc1224665eb44aa73d6856651b6f61644662da"
+    },
+    {
+      "path": "database/migrations/2026081200003-AddReviewCreatedAt.js",
+      "sha256": "9a80e0850875eb3aa81c55e16f1c47cbec098691ce7a930dd7711adb05fbac70"
+    },
+    {
+      "path": "database/migrations/2026081200004-EnrichAndSeedPublicClubs.js",
+      "sha256": "094f959e5b0e9a38cb2818651b4123a71bbc28a676cac8abaf6123ad6e6a7cbd"
+    },
+    {
+      "path": "database/migrations/2026081200005-ClubDashboard.js",
+      "sha256": "a8b67a80a9580076dfd044b21925684bda20759f6ec208705fbf384c91c8987e"
+    },
+    {
+      "path": "database/migrations/2026081200006-ClubReadingFlow.js",
+      "sha256": "48f0c668ffe9a47af88bd98cb02adee4eb2a14c8851d46948bebabd5e2c950d3"
+    },
+    {
+      "path": "database/migrations/2026081200007-GamificationSystem.js",
+      "sha256": "a2b36c1f992d7372582bacb524a4c4f843a9062ec393ca8cd5577b232e17f072"
+    },
+    {
+      "path": "database/migrations/2026081200008-MissionCatalogAndPublicProfiles.js",
+      "sha256": "5190a381a2a8c52a372f149382308ecfef5bcaaf9b7758fa6ad5c02e92aa2a2b"
+    },
+    {
+      "path": "database/migrations/2026081200009-UserPreferencesAndNotifications.js",
+      "sha256": "61baaee543e1a03f0d71222ef5337dd0304f397e0eb4210e48e1c44c482421de"
+    },
+    {
+      "path": "feed/feed.controller.js",
+      "sha256": "6743802cb7b1679a8b9bee02c889e9f9351d07ce06ad0b54c3673e80c1adf1a2"
+    },
+    {
+      "path": "feed/feed.module.js",
+      "sha256": "1a140493824e7bc8c09d98069a7b6c951d08c29d15d0e2d0a45e7bb2cf3eabfd"
+    },
+    {
+      "path": "feed/feed.service.js",
+      "sha256": "68a11f2e12ebd26a2b284aa2f584b856d7206f86e724afea0455b818c3742b32"
+    },
+    {
+      "path": "gamification/entities/gamification-profile.entity.js",
+      "sha256": "fb578d1e64bdc640880d37954fb77aa193ab6f9a3f808cccff7c0a116350d24c"
+    },
+    {
+      "path": "gamification/entities/mission-progress.entity.js",
+      "sha256": "12497867e9e8d47ef62e774f29a2b7d747e493d4fb506973f4a4081422991e98"
+    },
+    {
+      "path": "gamification/entities/xp-event.entity.js",
+      "sha256": "626aabebfead8b9053d90de887699e5be61aba087583b666ae95c2978119455e"
+    },
+    {
+      "path": "gamification/gamification.controller.js",
+      "sha256": "10f3508439b5d0ab67239fbe6d2ec9b16e75e1ce6c5e7724800f84ac06713f10"
+    },
+    {
+      "path": "gamification/gamification.module.js",
+      "sha256": "b606fb67d8df0eb0c9ae92929b10bedcc197dd67ccfad528c55d94206fd894c6"
+    },
+    {
+      "path": "gamification/gamification.service.js",
+      "sha256": "40a96881878a4330dbcd17f579a903dffe2540921a32baffe0a351af83397ff2"
+    },
+    {
+      "path": "insights/dto/create-insight.dto.js",
+      "sha256": "27a68a901e92f55e73a960886348fa0714bb562252e7861301f048fe9b4ebd30"
+    },
+    {
+      "path": "insights/dto/update-insight.dto.js",
+      "sha256": "9592b9b92d519ec22c029185b243796d6ccd34655be68f2f82d8223a7bf0c9e2"
+    },
+    {
+      "path": "insights/entities/insight.entity.js",
+      "sha256": "644f9cd9dcaad6a47bcbaed72f3288ab366a12ddbb883eaa0fc13b0f4c518def"
+    },
+    {
+      "path": "insights/insights.controller.js",
+      "sha256": "ecf30996df6202f20fd4a887601f0e7fa4293e1b50adade37c03478baad25053"
+    },
+    {
+      "path": "insights/insights.module.js",
+      "sha256": "eb522e119e0ce031bf92f6c5c7e4f824c91e7a3ffb03cf88e85199413310f594"
+    },
+    {
+      "path": "insights/insights.service.js",
+      "sha256": "4ad67ac0322fdee9904c7496afc316d67006622749c3acedcae19f873165e4be"
+    },
+    {
+      "path": "main.js",
+      "sha256": "dae232472254c3fa88e1f5b49e137afc6c962d6bc7101f7a95da7453d1e27720"
+    },
+    {
+      "path": "notifications/dto/register-push-token.dto.js",
+      "sha256": "e79d03366b1b8a2ace1ded6a871128947d9a9faa843a0ef686954612ca1e1ccb"
+    },
+    {
+      "path": "notifications/notifications.controller.js",
+      "sha256": "2cce09e6642ef972ad1b61f778b023c74332e71832efb44a0225c8c052b8ab08"
+    },
+    {
+      "path": "notifications/notifications.module.js",
+      "sha256": "4997d6a9847e0389b904032980c3e8e6055a36593440024c2984baa0c6a6b98f"
+    },
+    {
+      "path": "notifications/notifications.service.js",
+      "sha256": "15969cda15b7fda8a3ef9809500959bd04a3084418ffd72d8b9d49a1d942681e"
+    },
+    {
+      "path": "reviews/dto/create-review.dto.js",
+      "sha256": "bb378adb368f0dd1237c9b5ce26c406aa3adffbf8e365ca648fdd01611c88621"
+    },
+    {
+      "path": "reviews/dto/update-review.dto.js",
+      "sha256": "68cbfec782477b978900e60f3fac19edef43421d156d6f1d1b3ca8687164a6df"
+    },
+    {
+      "path": "reviews/entities/review.entity.js",
+      "sha256": "24a3b672a7754ff4eb966302a6f8c838956f788d6e610e1a7dc5472541c035bc"
+    },
+    {
+      "path": "reviews/reviews.controller.js",
+      "sha256": "e68eb269b2b0f4e0e763c0270f52125aca93c7e174d3006586a8ec1d5eeb7869"
+    },
+    {
+      "path": "reviews/reviews.module.js",
+      "sha256": "33ceca20d0e548608164a118c9879015cde8feda0d28786a8c799a82e0738914"
+    },
+    {
+      "path": "reviews/reviews.service.js",
+      "sha256": "f9f4b5a9ce8f14a35f6509171dcc114726dfdd3832d26e77a96c367eac6378cb"
+    },
+    {
+      "path": "sessions/dto/create-session.dto.js",
+      "sha256": "974431e6ff801c10712317999a23d8623f2f0fb0617d994c10e10fa425bd8e0e"
+    },
+    {
+      "path": "sessions/dto/update-session.dto.js",
+      "sha256": "3b2f5b4ae8ea375fe208aa4fe8c4814c79a2385320d480627c1d483da2536bee"
+    },
+    {
+      "path": "sessions/entities/session.entity.js",
+      "sha256": "38d640bc67fc0fb4d3a474248aed1c88b30aba920be1c9bb9aed96e9747a04a4"
+    },
+    {
+      "path": "sessions/sessions.controller.js",
+      "sha256": "ccc7ce674d4bf17616d2614cc1a8a8722c80e0f65c5c262edf3c11df0a074a7b"
+    },
+    {
+      "path": "sessions/sessions.module.js",
+      "sha256": "28d2d089e87179b2bb931e4e22e4b41db7dd305a189cf59564d86092a448f8a6"
+    },
+    {
+      "path": "sessions/sessions.service.js",
+      "sha256": "c4fb04328cbc988600372cbbe121c6c14bdb7adcee3e55af4ed1479a0e61b670"
+    },
+    {
+      "path": "users/dto/create-user.dto.js",
+      "sha256": "cac9cb84d87d90649f5eb9639ed65a5762c7c893c2deca7aff71b014529b312f"
+    },
+    {
+      "path": "users/dto/update-user.dto.js",
+      "sha256": "828d7ddfa276cc290ac2e347d719305c8d5cd4683e10005bbe1c65803fea09f1"
+    },
+    {
+      "path": "users/entities/user.entity.js",
+      "sha256": "10a56963a2f7a4cd85d087e193ad1d5712c63985467184c77a7a11c5c3eb01a2"
+    },
+    {
+      "path": "users/users.controller.js",
+      "sha256": "e16b869887c2dd57daa1b56c5dc1c7b33413048211cfd05f737f1f90d66fef8c"
+    },
+    {
+      "path": "users/users.module.js",
+      "sha256": "eaf7931c37741d136fbdebd4f0990f0127e7f4f0a6db4336dbc54fcb4b6b046a"
+    },
+    {
+      "path": "users/users.service.js",
+      "sha256": "f424143a4ba672d7f1333558c47b48dbef5a9d22867038a796660716bb5c7c79"
+    }
+  ]
+}

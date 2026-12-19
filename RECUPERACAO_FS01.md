@@ -15,18 +15,15 @@ Cinco verificações executáveis da função `validateEnvironment` passaram na 
 
 ## Como validar em um ambiente com internet
 
-Execute em uma cópia separada do projeto, não no único backend existente. **Preserve o `dist` original antes de executar o build**: o Nest CLI está configurado para apagar o diretório de saída. O verificador deve ser executado antes do build, enquanto o `dist` é o original.
+Execute em uma cópia separada do projeto, não no único backend existente. **Preserve o `dist` original antes de executar o build**: o Nest CLI está configurado para apagar o diretório de saída. O verificador exige os 88 hashes SHA-256 registrados em `recovery-baseline.sha256.json`; ele falha se a referência for substituída por uma recompilação. Em clone limpo, forneça o caminho mediante `RECOVERY_BASELINE`.
 
 ```powershell
-npm ci
-node verify-recovery.cjs
-npm run typecheck
-npm test -- --runInBand
-npm run test:e2e -- --runInBand
-npm run build
+powershell -NoProfile -File .\scripts\validate-fs01.ps1 -Push
 ```
 
-O teste HTTP usa um módulo isolado propositalmente e não valida autenticação, MySQL ou notificações reais. Depois de configurar o `.env` local com valores seguros, execute o backend em desenvolvimento e faça uma validação de integração com um banco de testes, nunca sobre dados de produção.
+O script cria um clone limpo temporário, instala as dependências do lockfile, valida a referência original, executa typecheck, lint, testes, build e verifica a sintaxe de todos os 88 módulos JavaScript. Com `-Push`, publica o commit somente se todas essas etapas locais passarem. Use `-BaselinePath` se o `dist` original estiver em outro local. Não copie `.env` para o clone.
+
+O teste HTTP existente usa um módulo isolado propositalmente. O CI foi ampliado para executá-lo e iniciar o backend compilado com um banco MySQL 8.0 descartável do próprio job: testa `/api/health` e a proteção JWT de `/api/books` sem token. Não usa credenciais de produção. Esse smoke test depende da inicialização da API e das migrations iniciais; ainda não foi executado no GitHub. A validação completa das regras de autorização, migrations/rollback e notificações permanece no backlog.
 
 ## Escopo e limitações
 

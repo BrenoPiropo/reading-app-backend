@@ -5,6 +5,22 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: fs01_ci_root_only
+          MYSQL_DATABASE: readingapp_fs01_ci
+          MYSQL_USER: fs01_ci
+          MYSQL_PASSWORD: fs01_ci_password_only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,5 +31,18 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test -- --runInBand
+      - run: npm run test:e2e -- --runInBand
       - run: npm run build
+      - name: Smoke test do backend compilado (MySQL descartável)
+        env:
+          NODE_ENV: production
+          PORT: 3100
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: fs01_ci
+          DB_PASSWORD: fs01_ci_password_only
+          DB_NAME: readingapp_fs01_ci
+          JWT_SECRET: ci-only-not-for-production-fs01-1234567890
+          CORS_ORIGINS: http://localhost:3100
+        run: node scripts/smoke-fs01.cjs
       - run: npm audit --omit=dev --audit-level=high
