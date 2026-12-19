@@ -26,8 +26,8 @@ export class Insight {
 
   // Relacionamento com a Sessão
   // Adicionado nullable: true para o banco aceitar insights sem sessão
-  @ManyToOne(() => Session, (session) => session.insights, { onDelete: 'CASCADE', nullable: true })
-  @JoinColumn({ name: 'session_id' })
+  @ManyToOne(() => Session, (session) => session.insights, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({ name: 'session_id', foreignKeyConstraintName: 'FK_insights_session_set_null' })
   session: Session;
 
   // AVISAMOS O MYSQL QUE ESTA COLUNA PODE FICAR VAZIA

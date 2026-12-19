@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, FindOptionsWhere } from 'typeorm';
+import { Insight } from '../insights/entities/insight.entity';
 import { Book, BookStatus } from './entities/book.entity';
 import { CreateBookDto } from './dto/create-book.dto';
 import { isPage } from './reading-metrics';
@@ -84,6 +85,10 @@ export class BooksService {
           throw new BadRequestException('Total de páginas ou progresso inválido.');
         const page = last?.endPage ?? dto.currentPage ?? book.currentPage;
         const total = dto.totalPages ?? book.totalPages;
+        if (total < book.totalPages) {
+          const lastNote = await manager.getRepository(Insight).findOne({ where: { bookId: id }, order: { page: 'DESC' } });
+          if (lastNote?.page > total) throw new BadRequestException('O total não pode ser inferior à página de uma anotação existente.');
+        }
         if (last && dto.currentPage !== undefined && dto.currentPage !== page)
           throw new BadRequestException('Progress is derived from reading sessions.');
         if (!isPage(total) || !isPage(page, 0) || page > total) throw new BadRequestException('Total de páginas não pode ser inferior ao progresso.');
@@ -106,6 +111,9 @@ export class BooksService {
   }
 
   async remove(id: number, userId: number): Promise<void> {
-    await this.bookRepository.remove(await this.findOne(id, userId));
+    await this.bookRepository.manager.transaction('READ COMMITTED', async manager => {
+      const book = await lockOwnedBook(manager, id, userId);
+      await manager.getRepository(Book).remove(book);
+    });
   }
 }

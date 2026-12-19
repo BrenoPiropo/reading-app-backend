@@ -47,7 +47,7 @@ async function verifyOwnership(authRequest, context) {
     await authRequest('/' + kind + '/' + id, 404, 'DELETE', undefined, tokenB);
   }
   await authRequest('/sessions', 404, 'POST', { ...sessionPayload, bookId: bookB.id }, tokenA);
-  await authRequest('/reviews', 404, 'POST', { bookId: bookB.id, rating: 5 }, tokenA);
+  await authRequest('/reviews', 404, 'POST', { bookId: bookB.id, rating: 5, content: 'Forbidden review text' }, tokenA);
   await authRequest('/insights', 404, 'POST', { bookId: bookB.id, sessionId: sessionB.id, content: 'Forbidden' }, tokenA);
   assert.deepEqual(await state(), before, 'A rejected operation changed persisted data');
 

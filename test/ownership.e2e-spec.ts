@@ -78,7 +78,11 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
   beforeAll(async () => {
     const bookRepo = memoryRepository(books);
     const sessionRepo = memoryRepository(sessions);
-    const manager = { getRepository: (entity: any) => entity === Book ? bookRepo : sessionRepo, transaction: async (_isolation: string, action: any) => action(manager) };
+    const reviewRepo = memoryRepository(reviews);
+    const insightRepo = memoryRepository(insights);
+    const manager = { getRepository: (entity: any) => entity === Book ? bookRepo : entity === Session ? sessionRepo : entity === Review ? reviewRepo : insightRepo, transaction: async (_isolation: string, action: any) => action(manager) };
+    Object.assign(reviewRepo, { manager });
+    Object.assign(insightRepo, { manager });
     Object.assign(bookRepo, { manager });
     Object.assign(sessionRepo, { manager });
     const module = await Test.createTestingModule({
@@ -90,8 +94,8 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
         { provide: getRepositoryToken(User), useValue: memoryRepository(users) },
         { provide: getRepositoryToken(Book), useValue: bookRepo },
         { provide: getRepositoryToken(Session), useValue: sessionRepo },
-        { provide: getRepositoryToken(Review), useValue: memoryRepository(reviews) },
-        { provide: getRepositoryToken(Insight), useValue: memoryRepository(insights) },
+        { provide: getRepositoryToken(Review), useValue: reviewRepo },
+        { provide: getRepositoryToken(Insight), useValue: insightRepo },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
       ],
     }).compile();
@@ -106,7 +110,7 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
   beforeEach(() => {
     books.splice(0, books.length, makeBook(bookA, 1), makeBook(otherBookA, 1), makeBook(bookB, 2));
     sessions.splice(0, sessions.length, makeSession(sessionA, bookA), makeSession(otherSessionA, otherBookA), makeSession(sessionB, bookB));
-    reviews.splice(0, reviews.length, { id: reviewA, bookId: bookA, rating: 4, content: 'Review A' } as Review, { id: reviewB, bookId: bookB, rating: 4, content: 'Review B' } as Review);
+    reviews.splice(0, reviews.length, { id: reviewA, bookId: bookA, rating: 4, content: 'Review A text' } as Review, { id: reviewB, bookId: bookB, rating: 4, content: 'Review B text' } as Review);
     insights.splice(0, insights.length, { id: insightA, bookId: bookA, sessionId: sessionA, page: 10, content: 'Insight A' } as Insight, { id: insightB, bookId: bookB, sessionId: sessionB, page: 10, content: 'Insight B' } as Insight);
   });
 
@@ -155,8 +159,8 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
     expect(session.body).toMatchObject({ id: sessionA, bookId: bookA, endPage: 30, durationMinutes: 15 });
     expect(books.find(book => book.id === bookA).currentPage).toBe(30);
     expect(books.find(book => book.id === bookB).currentPage).toBe(20);
-    const review = await api().patch('/api/reviews/' + reviewA).set('Authorization', bearer()).send({ rating: 5, content: 'Edited' }).expect(200);
-    expect(review.body).toMatchObject({ id: reviewA, bookId: bookA, rating: 5, content: 'Edited' });
+    const review = await api().patch('/api/reviews/' + reviewA).set('Authorization', bearer()).send({ rating: 5, content: 'Edited review' }).expect(200);
+    expect(review.body).toMatchObject({ id: reviewA, bookId: bookA, rating: 5, content: 'Edited review' });
     expect(reviews.find(row => row.id === reviewB).rating).toBe(4);
   });
 
@@ -187,7 +191,7 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
   it('rejects creation using another account book and unauthenticated modification', async () => {
     const before = snapshot();
     await api().post('/api/sessions').set('Authorization', bearer()).send({ bookId: bookB, startPage: 1, endPage: 2, readAt: date }).expect(404);
-    await api().post('/api/reviews').set('Authorization', bearer()).send({ bookId: bookB, rating: 5 }).expect(404);
+    await api().post('/api/reviews').set('Authorization', bearer()).send({ bookId: bookB, rating: 5, content: 'Forbidden review text' }).expect(404);
     await api().post('/api/insights').set('Authorization', bearer()).send({ bookId: bookB, sessionId: sessionB, content: 'Denied' }).expect(404);
     await api().patch('/api/sessions/' + sessionA).send({ endPage: 30 }).expect(401);
     expect(snapshot()).toEqual(before);

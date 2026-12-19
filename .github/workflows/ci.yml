@@ -50,4 +50,5 @@ jobs:
           docker exec "${{ job.services.mysql.id }}" mysql -uroot -pfs01_ci_root_only -e "SET GLOBAL log_bin_trust_function_creators = 1"
           node scripts/smoke-fs01.cjs --atomic-sessions
           node scripts/smoke-fs01.cjs --book-catalog
+          node scripts/smoke-fs01.cjs --reading-notes
       - run: npm audit --omit=dev --audit-level=high

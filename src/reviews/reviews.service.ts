@@ -1,10 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Review } from './entities/review.entity';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
 import { BooksService } from '../books/books.service';
+import { lockOwnedBook } from '../books/book-progress';
+import { validContent, validRating, REVIEW_MIN } from '../common/content-rules';
 
 @Injectable()
 export class ReviewsService {
@@ -13,11 +15,15 @@ export class ReviewsService {
     private readonly books: BooksService,
   ) {}
 
+  // POST is a complete upsert; a book has exactly one review. No metadata/identity replacement.
   async create(dto: CreateReviewDto, userId: number) {
-    await this.books.assertOwnership(dto.bookId, userId);
-    const old = await this.repository.findOne({ where: { bookId: dto.bookId } });
-    if (old) return this.repository.save(this.repository.merge(old, { rating: dto.rating, content: dto.content ?? old.content, isPublic: false }));
-    return this.repository.save(this.repository.create({ bookId: dto.bookId, isPublic: false, rating: dto.rating, content: dto.content || '' }));
+    return this.repository.manager.transaction('READ COMMITTED', async manager => {
+      const book = await lockOwnedBook(manager, dto.bookId, userId);
+      const fields = { rating: validRating(dto.rating), content: validContent(dto.content, REVIEW_MIN), isPublic: false };
+      const repo = manager.getRepository(Review);
+      const old = await repo.findOne({ where: { bookId: book.id } });
+      return old ? repo.save(repo.merge(old, fields)) : repo.save(repo.create({ ...fields, bookId: book.id }));
+    });
   }
 
   async findByBook(bookId: number, userId: number) {
@@ -34,25 +40,39 @@ export class ReviewsService {
     return review;
   }
 
+  private async mutate<T>(id: number, userId: number, action: (manager: EntityManager, review: Review) => Promise<T>): Promise<T> {
+    const original = await this.findOne(id, userId);
+    return this.repository.manager.transaction('READ COMMITTED', async manager => {
+      const book = await lockOwnedBook(manager, original.bookId, userId);
+      const review = await manager.getRepository(Review).findOne({ where: { id, bookId: book.id } });
+      if (!review) throw new NotFoundException('Resenha não encontrada.');
+      return action(manager, review);
+    });
+  }
+
   async update(id: number, dto: UpdateReviewDto, userId: number) {
-    const review = await this.findOne(id, userId);
     if ('bookId' in dto) throw new BadRequestException('O livro da resenha é imutável.');
-    return this.repository.save(this.repository.merge(review, {
-      isPublic: false,
-      ...(dto.rating !== undefined ? { rating: dto.rating } : {}),
-      ...(dto.content !== undefined ? { content: dto.content } : {}),
-    }));
+    return this.mutate(id, userId, async (manager, review) => {
+      const fields = {
+        rating: validRating(dto.rating === undefined ? review.rating : dto.rating),
+        content: validContent(dto.content === undefined ? review.content : dto.content, REVIEW_MIN),
+        isPublic: false,
+      };
+      const repo = manager.getRepository(Review);
+      return repo.save(repo.merge(review, fields));
+    });
   }
 
   async setVisibility(id: number, userId: number, isPublic: boolean) {
     if (typeof isPublic !== 'boolean') throw new BadRequestException('Informe a visibilidade explicitamente.');
-    const item = await this.findOne(id, userId);
-    const result = await this.repository.update({ id: item.id, bookId: item.bookId }, { isPublic });
-    if (!result.affected) throw new NotFoundException('Conteúdo não encontrado.');
-    return { id: item.id, isPublic };
+    return this.mutate(id, userId, async (manager, item) => {
+      const result = await manager.getRepository(Review).update({ id: item.id, bookId: item.bookId }, { isPublic });
+      if (!result.affected) throw new NotFoundException('Conteúdo não encontrado.');
+      return { id: item.id, isPublic };
+    });
   }
 
   async remove(id: number, userId: number) {
-    await this.repository.remove(await this.findOne(id, userId));
+    await this.mutate(id, userId, async (manager, item) => { await manager.getRepository(Review).remove(item); });
   }
 }
