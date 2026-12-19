@@ -1,23 +1,51 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
+import { createHash } from 'crypto';
 import { Session } from './entities/session.entity';
 import { CreateSessionDto } from './dto/create-session.dto';
 import { UpdateSessionDto } from './dto/update-session.dto';
 import { BooksService } from '../books/books.service';
+import { Book } from '../books/entities/book.entity';
+import { lockOwnedBook, recalculateProgress } from '../books/book-progress';
 
 @Injectable()
 export class SessionsService {
   constructor(@InjectRepository(Session) private readonly sessionRepository: Repository<Session>, private readonly booksService: BooksService) {}
 
-  async create(dto: CreateSessionDto, userId: number): Promise<Session> {
-    const book = await this.booksService.assertOwnership(dto.bookId, userId);
-    if (dto.endPage < dto.startPage) throw new BadRequestException('A página final não pode ser menor que a inicial.');
-    if (dto.endPage > book.totalPages) throw new BadRequestException('A página final excede o total do livro.');
+  private validatePages(start: number, end: number, book: Book) {
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < 1 || end < start)
+      throw new BadRequestException('Invalid page range.');
+    if (end > book.totalPages) throw new BadRequestException('End page exceeds total pages.');
+  }
+
+  async create(dto: CreateSessionDto, userId: number, key?: string): Promise<Session> {
+    if (key !== undefined && !/^[A-Za-z0-9_-]{1,80}$/.test(key))
+      throw new BadRequestException('Invalid Idempotency-Key.');
     const readAt = (dto.readAt || new Date().toISOString()).split('T')[0] as any;
-    const saved = await this.sessionRepository.save(this.sessionRepository.create({ ...dto, readAt }));
-    if (dto.endPage > (book.currentPage || 0)) await this.booksService.update(book.id, { currentPage: dto.endPage }, userId);
-    return saved;
+    const hash = createHash('sha256').update(JSON.stringify([dto.bookId, dto.startPage, dto.endPage, dto.durationMinutes ?? null, readAt])).digest('hex');
+    return this.sessionRepository.manager.transaction('READ COMMITTED', async manager => {
+      const book = await lockOwnedBook(manager, dto.bookId, userId);
+      const repo = manager.getRepository(Session);
+      if (key) {
+        const [previous] = await manager.query(
+          'SELECT payload_hash, session_id FROM session_requests WHERE book_id = ? AND request_key = ?', [book.id, key]);
+        if (previous) {
+          if (previous.payload_hash !== hash || previous.session_id === null)
+            throw new ConflictException('Idempotency-Key already used.');
+          const session = await repo.findOne({ where: { id: previous.session_id, bookId: book.id } });
+          if (!session) throw new ConflictException('Session no longer exists.');
+          return session;
+        }
+      }
+      this.validatePages(dto.startPage, dto.endPage, book);
+      const saved = await repo.save(repo.create({ ...dto, readAt }));
+      await recalculateProgress(manager, book);
+      if (key) await manager.query(
+        'INSERT INTO session_requests (book_id, request_key, payload_hash, session_id) VALUES (?, ?, ?, ?)',
+        [book.id, key, hash, saved.id]);
+      return saved;
+    });
   }
 
   async findAllByBook(bookId: number, userId: number): Promise<Session[]> {
@@ -27,28 +55,47 @@ export class SessionsService {
 
   async findOne(id: number, userId: number): Promise<Session> {
     const session = await this.sessionRepository.findOne({ where: { id } });
-    if (!session) throw new NotFoundException(`Sessão com ID ${id} não encontrada`);
+    if (!session) throw new NotFoundException('Session not found.');
     await this.booksService.assertOwnership(session.bookId, userId);
     return session;
   }
 
-  async update(id: number, dto: UpdateSessionDto, userId: number): Promise<Session> {
-    const session = await this.findOne(id, userId);
-    if ('bookId' in dto) throw new BadRequestException('O livro da sessão é imutável.');
-    const start = dto.startPage ?? session.startPage; const end = dto.endPage ?? session.endPage;
-    if (end < start) throw new BadRequestException('A página final não pode ser menor que a inicial.');
-    const book = await this.booksService.assertOwnership(session.bookId, userId);
-    if (end > book.totalPages) throw new BadRequestException('A página final excede o total do livro.');
-    const readAt = dto.readAt ? dto.readAt.split('T')[0] as any : session.readAt;
-    const saved = await this.sessionRepository.save(this.sessionRepository.merge(session, {
-      startPage: start,
-      endPage: end,
-      ...(dto.durationMinutes !== undefined ? { durationMinutes: dto.durationMinutes } : {}),
-      readAt,
-    }));
-    if (end > (book.currentPage || 0)) await this.booksService.update(book.id, { currentPage: end }, userId);
-    return saved;
+  async streak(userId: number): Promise<{ readDates: string[] }> {
+    const rows = await this.sessionRepository.manager.query(
+      "SELECT DISTINCT DATE_FORMAT(s.readAt, '%Y-%m-%d') AS readDate FROM reading_sessions s INNER JOIN books b ON b.id = s.book_id WHERE b.users_Id = ? ORDER BY readDate", [userId]);
+    return { readDates: rows.map(row => row.readDate) };
   }
 
-  async remove(id: number, userId: number): Promise<void> { await this.sessionRepository.remove(await this.findOne(id, userId)); }
+  private async mutate<T>(id: number, userId: number, action: (manager: EntityManager, book: Book, session: Session) => Promise<T>): Promise<T> {
+    const original = await this.findOne(id, userId);
+    return this.sessionRepository.manager.transaction('READ COMMITTED', async manager => {
+      const book = await lockOwnedBook(manager, original.bookId, userId);
+      const session = await manager.getRepository(Session).findOne({ where: { id, bookId: book.id } });
+      if (!session) throw new NotFoundException('Session not found.');
+      const result = await action(manager, book, session);
+      await recalculateProgress(manager, book);
+      return result;
+    });
+  }
+
+  async update(id: number, dto: UpdateSessionDto, userId: number): Promise<Session> {
+    if ('bookId' in dto) throw new BadRequestException('Session book is immutable.');
+    return this.mutate(id, userId, async (manager, book, session) => {
+      const start = dto.startPage ?? session.startPage;
+      const end = dto.endPage ?? session.endPage;
+      this.validatePages(start, end, book);
+      const repo = manager.getRepository(Session);
+      return repo.save(repo.merge(session, {
+        startPage: start, endPage: end,
+        ...(dto.durationMinutes !== undefined ? { durationMinutes: dto.durationMinutes } : {}),
+        readAt: dto.readAt ? dto.readAt.split('T')[0] as any : session.readAt,
+      }));
+    });
+  }
+
+  async remove(id: number, userId: number): Promise<void> {
+    await this.mutate(id, userId, async (manager, _book, session) => {
+      await manager.getRepository(Session).remove(session);
+    });
+  }
 }

@@ -1,8 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Book, BookStatus } from './entities/book.entity';
 import { CreateBookDto } from './dto/create-book.dto';
+import { lockOwnedBook, lastSession, deriveStatus } from './book-progress';
 import { UpdateBookDto } from './dto/update-book.dto';
 import { AddExternalBookDto } from './dto/add-external-book.dto';
 
@@ -36,9 +37,17 @@ export class BooksService {
   async assertOwnership(id: number, userId: number): Promise<Book> { return this.findOne(id, userId); }
 
   async update(id: number, dto: UpdateBookDto, userId: number): Promise<Book> {
-    const book = await this.findOne(id, userId);
-    if (dto.currentPage !== undefined && dto.currentPage >= book.totalPages) dto.status = BookStatus.FINISHED;
-    return this.bookRepository.save(this.bookRepository.merge(book, dto));
+    return this.bookRepository.manager.transaction('READ COMMITTED', async manager => {
+      const book = await lockOwnedBook(manager, id, userId);
+      const last = await lastSession(manager, id);
+      const page = last?.endPage ?? dto.currentPage ?? book.currentPage;
+      const total = dto.totalPages ?? book.totalPages;
+      if (last && dto.currentPage !== undefined && dto.currentPage !== page)
+        throw new BadRequestException('Progress is derived from reading sessions.');
+      if (page > total) throw new BadRequestException('Total pages cannot be below progress.');
+      const repo = manager.getRepository(Book);
+      return repo.save(repo.merge(book, { ...dto, currentPage: page, status: deriveStatus(page, total, dto.status ?? book.status) }));
+    });
   }
 
   async remove(id: number, userId: number): Promise<void> {

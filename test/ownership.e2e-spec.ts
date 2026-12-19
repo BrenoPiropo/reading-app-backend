@@ -25,7 +25,11 @@ import { User } from '../src/users/entities/user.entity';
 function memoryRepository<T extends { id: number }>(rows: T[]) {
   const matches = (row: T, where: Partial<T>) => Object.entries(where).every(([k, v]) => row[k] === v);
   return {
-    findOne: async ({ where }: { where: Partial<T> }) => rows.find(row => matches(row, where)) ?? null,
+    findOne: async ({ where, order }: { where: Partial<T>; order?: any }) => {
+      const found = rows.filter(row => matches(row, where));
+      if (order?.endPage === "DESC") found.sort((a: any, b: any) => b.endPage - a.endPage);
+      return found[0] ?? null;
+    },
     find: async ({ where }: { where: Partial<T> }) => rows.filter(row => matches(row, where)),
     create: (fields: Partial<T>) => ({ ...fields }),
     merge: (entity: T, fields: Partial<T>) => Object.assign(entity, fields),
@@ -72,6 +76,11 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
   const makeSession = (id: number, bookId: number) => ({ id, bookId, startPage: 1, endPage: 20, durationMinutes: 10, readAt: date }) as unknown as Session;
 
   beforeAll(async () => {
+    const bookRepo = memoryRepository(books);
+    const sessionRepo = memoryRepository(sessions);
+    const manager = { getRepository: (entity: any) => entity === Book ? bookRepo : sessionRepo, transaction: async (_isolation: string, action: any) => action(manager) };
+    Object.assign(bookRepo, { manager });
+    Object.assign(sessionRepo, { manager });
     const module = await Test.createTestingModule({
       imports: [PassportModule.register({ defaultStrategy: 'jwt' }), JwtModule.register({ secret, signOptions: { expiresIn: '1h' } })],
       controllers: [SessionsController, ReviewsController, InsightsController],
@@ -79,8 +88,8 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
         JwtStrategy, BooksService, SessionsService, ReviewsService, InsightsService,
         { provide: ConfigService, useValue: new ConfigService({ JWT_SECRET: secret }) },
         { provide: getRepositoryToken(User), useValue: memoryRepository(users) },
-        { provide: getRepositoryToken(Book), useValue: memoryRepository(books) },
-        { provide: getRepositoryToken(Session), useValue: memoryRepository(sessions) },
+        { provide: getRepositoryToken(Book), useValue: bookRepo },
+        { provide: getRepositoryToken(Session), useValue: sessionRepo },
         { provide: getRepositoryToken(Review), useValue: memoryRepository(reviews) },
         { provide: getRepositoryToken(Insight), useValue: memoryRepository(insights) },
         { provide: APP_GUARD, useClass: JwtAuthGuard },

@@ -42,8 +42,8 @@ async function main() {
     const protectedRoute = await fetch(`${base}/books`, { signal: AbortSignal.timeout(5000) });
     assert.equal(protectedRoute.status, 401, 'Books must require JWT.');
     console.log('Smoke FS-01: health 200, protected books 401.');
-    const authRequest = async (route, status, method = 'GET', body, token) => {
-      const headers = { 'Content-Type': 'application/json' };
+    const authRequest = async (route, status, method = 'GET', body, token, extraHeaders = {}) => {
+      const headers = { 'Content-Type': 'application/json', ...extraHeaders };
       if (token) headers.Authorization = 'Bearer ' + token;
       const response = await fetch(base + route, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000) });
       assert.equal(response.status, status, method + ' ' + route);
@@ -76,6 +76,16 @@ async function main() {
     await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
     console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
     const bookB = await authRequest('/books', 201, 'POST', { ...bookPayload, title: 'Smoke FS03 B ' + suffix }, b.access_token);
+    if (process.argv.includes('--atomic-sessions')) {
+      const conn = await require('mysql2/promise').createConnection({
+        host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER,
+        password: process.env.DB_PASSWORD, database: process.env.DB_NAME,
+      });
+      try {
+        await require('./fs06-contract.cjs').verifyAtomicSessions(authRequest, { bookA: book, bookB, tokenA: token, tokenB: b.access_token }, conn);
+      } finally { await conn.end(); }
+      return;
+    }
     if (process.argv.includes('--privacy-clubs')) {
       await require('./fs04-fs05-contract.cjs').verifyPrivacyClubs(authRequest, {
         bookA: book, bookB, tokenA: token, tokenB: b.access_token,
