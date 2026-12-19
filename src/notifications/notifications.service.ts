@@ -1,5 +1,5 @@
 import { ConflictException, HttpException, InternalServerErrorException, Injectable, Logger, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource,EntityManager } from 'typeorm';
 import { createHash,randomUUID } from 'crypto';
 import { ExpoPushProvider,ExpoOutcome } from './expo-push.provider';
 import { DEFAULT_ZONE,inactivityEligible,localClock,meetingInstant } from './time-policy';
@@ -33,18 +33,18 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
   }
   async revokeInstallation(installationKey:string){await this.db.query('UPDATE push_tokens SET is_active=0,binding_version=binding_version+1 WHERE installation_hash=? AND is_active=1',[hash(installationKey.toLowerCase())]);return {removed:true};}
   async removeToken(userId:number,installationKey:string){await this.db.query('UPDATE push_tokens SET is_active=0,binding_version=binding_version+1 WHERE user_id=? AND installation_hash=? AND is_active=1',[userId,hash(installationKey.toLowerCase())]);return {removed:true};}
-  private async enqueue(userId:number,type:string,title:string,body:string,scheduledAt:Date,dedupKey:string,payload:Record<string,unknown>={}){
-    await this.db.query("INSERT IGNORE INTO notification_jobs(id,user_id,type,title,body,payload,scheduled_at,status,attempts,dedup_key,created_at) VALUES(UUID(),?,?,?,?,?,?,'pending',0,?,UTC_TIMESTAMP())",[userId,type,title,body,JSON.stringify(payload),scheduledAt,dedupKey]);
+  private async enqueue(userId:number,type:string,title:string,body:string,scheduledAt:Date,dedupKey:string,payload:Record<string,unknown>={},db:DataSource|EntityManager=this.db){
+    await db.query("INSERT IGNORE INTO notification_jobs(id,user_id,type,title,body,payload,scheduled_at,status,attempts,dedup_key,created_at) VALUES(UUID(),?,?,?,?,?,?,'pending',0,?,UTC_TIMESTAMP())",[userId,type,title,body,JSON.stringify(payload),scheduledAt,dedupKey]);
   }
-  async notifyClub(clubId:string,type:'CLUB_BOOK_NEW'|'CLUB_BOOK_FINISHED'|'CLUB_MEETING_NEW',body:string,payload:Record<string,unknown>,dedupSuffix:string){
-    const users=await this.db.query('SELECT cm.user_id userId FROM club_members cm JOIN users u ON u.id=cm.user_id WHERE cm.club_id=? AND u.club_notifications_enabled=1',[clubId]);
-    for(const user of users)await this.enqueue(Number(user.userId),type,'Clube de Leitura',body,new Date(),type+':'+clubId+':'+dedupSuffix+':'+user.userId,payload);
+  async notifyClub(clubId:string,type:'CLUB_BOOK_NEW'|'CLUB_BOOK_FINISHED'|'CLUB_MEETING_NEW',body:string,payload:Record<string,unknown>,dedupSuffix:string,db:DataSource|EntityManager=this.db){
+    const users=await db.query('SELECT cm.user_id userId FROM club_members cm JOIN users u ON u.id=cm.user_id WHERE cm.club_id=? AND u.club_notifications_enabled=1',[clubId]);
+    for(const user of users)await this.enqueue(Number(user.userId),type,'Clube de Leitura',body,new Date(),type+':'+clubId+':'+dedupSuffix+':'+user.userId,payload,db);
   }
-  async scheduleMeetingReminder(clubId:string,meetingId:string,date:string,time:string,zone=DEFAULT_ZONE){
+  async scheduleMeetingReminder(clubId:string,meetingId:string,date:string,time:string,zone=DEFAULT_ZONE,db:DataSource|EntityManager=this.db){
     const meeting=meetingInstant(date,time,zone),at=new Date(meeting.getTime()-300000);
     if(at.getTime()<=Date.now())return;
     const users=await this.db.query('SELECT cm.user_id userId FROM club_members cm JOIN users u ON u.id=cm.user_id WHERE cm.club_id=? AND u.club_notifications_enabled=1',[clubId]);
-    for(const user of users)await this.enqueue(Number(user.userId),'CLUB_MEETING_REMINDER','Reuniao em 5 minutos','Confira o aplicativo.',at,'meeting-reminder:'+meetingId+':'+user.userId,{clubId,meetingId,meetingAt:meeting.toISOString()});
+    for(const user of users)await this.enqueue(Number(user.userId),'CLUB_MEETING_REMINDER','Reuniao em 5 minutos','Confira o aplicativo.',at,'meeting-reminder:'+meetingId+':'+user.userId,{clubId,meetingId,meetingAt:meeting.toISOString()},db);
   }
   private async lastRead(userId:number,localDate:string){const [row]=await this.db.query("SELECT DATE_FORMAT(MAX(s.readAt),'%Y-%m-%d') lastRead FROM reading_sessions s JOIN books b ON b.id=s.book_id WHERE b.users_Id=? AND s.readAt<=?",[userId,localDate]);return row?.lastRead||null;}
   async enqueueInactive(now=new Date()){

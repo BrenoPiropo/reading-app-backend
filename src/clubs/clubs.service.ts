@@ -1,7 +1,8 @@
 import { NotFoundException, BadRequestException, ConflictException, Injectable, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
-import { randomBytes } from 'crypto';
+import { datedPage,pageLimit } from '../common/pagination';
+import { randomBytes,createHash } from 'crypto';
 import { ClubVisibility, Club } from './entities/club.entity';
 import { ClubRole, ClubMember } from './entities/club-member.entity';
 import { ClubMeeting } from './entities/club-meeting.entity';
@@ -51,6 +52,15 @@ export class ClubsService {
     const members = manager.getRepository(ClubMember);
     if (await members.findOne({ where: { clubId, userId } })) throw new ConflictException('Voce ja participa deste clube.');
     return members.save(members.create({ clubId, userId, role: ClubRole.MEMBER }));
+  }
+
+  async listPage(userId:number|null,limit?:string,cursor?:string){
+    const q=this.clubs.createQueryBuilder('c');
+    if(userId===null)q.where('c.visibility=:visibility',{visibility:ClubVisibility.PUBLIC});
+    else q.innerJoin('c.members','membership','membership.userId=:userId',{userId});
+    const p=await datedPage(q,'c','createdAt',pageLimit(limit),cursor,true);
+    const counts=await Promise.all(p.items.map(c=>this.members.count({where:{clubId:c.id}})));
+    return {...p,items:p.items.map((c,i)=>({...publicClubView(c),memberCount:counts[i]}))};
   }
 
   async findPublic() {
@@ -127,20 +137,30 @@ export class ClubsService {
     return this.findOneForMember(clubId, userId);
   }
 
-  async completeGoal(clubId: string, goalId: string, userId: number) {
-    await this.assertMember(clubId, userId);
-    const goal = await this.goals.findOne({ where: { id: goalId, clubId } });
-    if (!goal) throw new NotFoundException('Meta não encontrada.');
-    // Preserve the existing toggle contract; idempotency/concurrency are FS-25.
-    const ids = (goal.completedUserIds || []).map(Number);
-    goal.completedUserIds = ids.includes(userId) ? ids.filter(id => id !== userId) : [...ids, userId];
-    const saved = await this.goals.save(goal);
-    return goalView(saved, await this.members.find({ where: { clubId } }));
+  async completeGoal(clubId:string,goalId:string,userId:number){
+    await this.assertMember(clubId,userId);
+    return this.clubs.manager.transaction(async manager=>{
+      await this.lockClub(manager,clubId);
+      const member=await manager.getRepository(ClubMember).findOne({where:{clubId,userId}});
+      if(!member)throw new NotFoundException('Clube nao encontrado.');
+      const goals=manager.getRepository(ClubGoal),goal=await goals.findOne({where:{id:goalId,clubId}});
+      if(!goal)throw new NotFoundException('Meta nao encontrada.');
+      await manager.query('INSERT IGNORE INTO club_goal_completions(goal_id,member_id) VALUES (?,?)',[goalId,member.id]);
+      const rows:{userId:number}[]=await manager.query('SELECT m.user_id userId FROM club_goal_completions c JOIN club_members m ON m.id=c.member_id WHERE c.goal_id=? ORDER BY c.completed_at,m.user_id',[goalId]);
+      // Legacy response projection, kept transactionally consistent with normalized rows.
+      goal.completedUserIds=rows.map(r=>Number(r.userId));await goals.save(goal);
+      return goalView(goal,await manager.getRepository(ClubMember).find({where:{clubId}}));
+    });
   }
 
+  async pageMessages(clubId:string,userId:number,limit?:string,cursor?:string){
+    await this.assertMember(clubId,userId);
+    const page=await datedPage(this.messages.createQueryBuilder('m').leftJoinAndSelect('m.user','user').where('m.clubId=:clubId',{clubId}),'m','createdAt',pageLimit(limit),cursor,true);
+    return {...page,items:page.items.map(messageView)};
+  }
   async getMessages(clubId: string, userId: number) {
     await this.assertMember(clubId, userId);
-    return (await this.messages.find({ where: { clubId }, relations: ['user'], order: { createdAt: 'ASC' }, take: 200 })).map(messageView);
+    return (await this.messages.find({ where: { clubId }, relations: ['user'], order: { createdAt: 'DESC', id:'DESC' }, take: 200 })).reverse().map(messageView);
   }
 
   async createMessage(clubId: string, userId: number, content: string) {
@@ -206,48 +226,58 @@ export class ClubsService {
     return club;
   }
 
-  async addBook(clubId: string, dto: CreateClubBookDto, userId: number) {
-        await this.assertLeader(clubId, userId);
-        await this.loadClub(clubId);
-        const result = await this.clubBooks.manager.transaction(async (manager) => {
-            const repository = manager.getRepository(ClubBook);
-            await manager.getRepository(Club).createQueryBuilder('club').setLock('pessimistic_write').where('club.id=:clubId', { clubId }).getOneOrFail();
-            const active = await repository.createQueryBuilder('book').setLock('pessimistic_write').where('book.clubId=:clubId AND book.status=:status', { clubId, status: ClubBookStatus.CURRENT }).getOne();
-            if (active) {
-                active.status = ClubBookStatus.COMPLETED;
-                active.completedAt = new Date().toISOString().slice(0, 10);
-                await repository.save(active);
-            }
-            const book = await repository.save(repository.create({ ...dto, clubId, status: ClubBookStatus.CURRENT, startedAt: new Date().toISOString().slice(0, 10), completedAt: null }));
-            return { book, previous: active };
-        });
-        if (result.previous)
-            await this.notifications.notifyClub(clubId, 'CLUB_BOOK_FINISHED', `A leitura de ${result.previous.title} foi concluída no clube. Confira o histórico!`, { clubId, bookId: result.previous.id }, result.previous.id);
-        await this.notifications.notifyClub(clubId, 'CLUB_BOOK_NEW', `O administrador adicionou ${result.book.title} ao clube!`, { clubId, bookId: result.book.id }, result.book.id);
-        return bookView(result.book);
-    }
-
-  async updateProgress(clubId: string, userId: number, currentPage: number) {
-        await this.assertMember(clubId, userId);
-        const book = await this.clubBooks.findOne({ where: { clubId, status: ClubBookStatus.CURRENT } });
-        if (!book)
-            throw new NotFoundException('Não há livro em leitura atualmente.');
-        if (currentPage > book.totalPages)
-            throw new BadRequestException('Este livro tem apenas ' + book.totalPages + ' páginas.');
-        const percentage = book.totalPages > 0 ? (currentPage / book.totalPages) * 100 : 0;
-        let item = await this.progress.findOne({ where: { clubId, clubBookId: book.id, userId } });
-        if (!item)
-            item = this.progress.create({ clubId, clubBookId: book.id, userId, currentPage, percentage });
-        else {
-            item.currentPage = currentPage;
-            item.percentage = percentage;
+  async addBook(clubId:string,dto:CreateClubBookDto,userId:number,key?:string){
+    if(key!==undefined&&!/^[A-Za-z0-9_-]{1,80}$/.test(key))throw new BadRequestException('Invalid Idempotency-Key');
+    const hash=createHash('sha256').update(JSON.stringify([userId,dto.title,dto.author,dto.totalPages,dto.coverUrl??null])).digest('hex');
+    return this.clubs.manager.transaction(async manager=>{
+      await this.lockedLeader(manager,clubId,userId);
+      const repo=manager.getRepository(ClubBook);
+      if(key){
+        const [previous]=await manager.query('SELECT payload_hash,book_id FROM club_book_requests WHERE club_id=? AND request_key=?',[clubId,key]);
+        if(previous){
+          if(previous.payload_hash!==hash||!previous.book_id)throw new ConflictException('Idempotency-Key already used.');
+          const book=await repo.findOne({where:{id:previous.book_id,clubId}});
+          if(!book)throw new ConflictException('Book no longer exists.');
+          return bookView(book);
         }
-        return progressView(await this.progress.save(item));
-    }
+      }
+      const active=await repo.findOne({where:{clubId,status:ClubBookStatus.CURRENT}});
+      if(active){
+        active.status=ClubBookStatus.COMPLETED;active.completedAt=new Date().toISOString().slice(0,10);await repo.save(active);
+        await this.notifications.notifyClub(clubId,'CLUB_BOOK_FINISHED','A leitura de '+active.title+' foi concluida no clube.',{clubId,bookId:active.id},active.id,manager);
+      }
+      const book=await repo.save(repo.create({...dto,clubId,status:ClubBookStatus.CURRENT,startedAt:new Date().toISOString().slice(0,10),completedAt:null}));
+      await this.notifications.notifyClub(clubId,'CLUB_BOOK_NEW','Novo livro no clube: '+book.title,{clubId,bookId:book.id},book.id,manager);
+      if(key)await manager.query('INSERT INTO club_book_requests(club_id,request_key,payload_hash,book_id) VALUES (?,?,?,?)',[clubId,key,hash,book.id]);
+      return bookView(book);
+    });
+  }
 
-  async removeMember(clubId: string, memberId: string, userId: number) { await this.assertLeader(clubId, userId); const member = await this.members.findOne({ where: { id: memberId, clubId } }); if (!member)
-        throw new NotFoundException('Membro não encontrado neste clube.'); if (member.role === ClubRole.LEADER)
-        throw new BadRequestException('O líder não pode ser removido.'); await this.members.remove(member); }
+  async updateProgress(clubId:string,userId:number,currentPage:number){
+    return this.clubs.manager.transaction(async manager=>{
+      await this.lockClub(manager,clubId);
+      if(!await manager.getRepository(ClubMember).findOne({where:{clubId,userId}}))throw new NotFoundException('Clube nao encontrado.');
+      const book=await manager.getRepository(ClubBook).findOne({where:{clubId,status:ClubBookStatus.CURRENT}});
+      if(!book)throw new NotFoundException('Nenhum livro atual.');
+      if(!Number.isInteger(currentPage)||currentPage<0||currentPage>book.totalPages)throw new BadRequestException('Pagina invalida.');
+      // Authorization is informational: members can record actual reading before official kickoff.
+      const repo=manager.getRepository(ClubReadingProgress);
+      const item=await repo.findOne({where:{clubId,clubBookId:book.id,userId}})||repo.create({clubId,clubBookId:book.id,userId});
+      item.currentPage=currentPage;item.percentage=book.totalPages>0?100*currentPage/book.totalPages:0;
+      return progressView(await repo.save(item));
+    });
+  }
+  async removeMember(clubId:string,memberId:string,userId:number){
+    await this.clubs.manager.transaction(async manager=>{
+      await this.lockedLeader(manager,clubId,userId);
+      const repo=manager.getRepository(ClubMember),member=await repo.findOne({where:{id:memberId,clubId}});
+      if(!member)throw new NotFoundException('Membro nao encontrado.');
+      if(member.role===ClubRole.LEADER)throw new BadRequestException('O lider nao pode ser removido.');
+      await repo.remove(member);
+      const goals=manager.getRepository(ClubGoal);
+      for(const goal of await goals.find({where:{clubId}})){goal.completedUserIds=(goal.completedUserIds||[]).map(Number).filter(id=>id!==member.userId);await goals.save(goal);}
+    });
+  }
 
   async createMeeting(clubId: string, dto: CreateMeetingDto, userId: number) {
         await this.assertLeader(clubId, userId);

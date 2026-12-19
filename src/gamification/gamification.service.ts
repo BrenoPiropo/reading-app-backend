@@ -51,5 +51,5 @@ export class GamificationService implements OnModuleInit,OnModuleDestroy {
     if(!user)throw new NotFoundException('Leitor nao encontrado.');
     const totalXp=Number(user.totalXp||0),rank=[...RANKS].reverse().find(item=>totalXp>=item.minXp)||RANKS[0];return {user:{id:user.id,name:user.name},gamification:{totalXp,rank}};
   }
-  async leaderboard(limit=20){const rows=await this.db.query('SELECT u.id,u.name,COALESCE(g.total_xp,0) totalXp FROM users u LEFT JOIN gamification_profiles g ON g.user_id=u.id AND g.reconciled_at IS NOT NULL WHERE u.public_profile=1 ORDER BY totalXp DESC,u.id ASC LIMIT ?',[Math.min(100,Math.max(1,Math.trunc(limit)))]);return rows.map(row=>({id:row.id,name:row.name,totalXp:Number(row.totalXp)}));}
+  async leaderboard(limit=20){const rows=await this.db.query('SELECT u.id,u.name,COALESCE(g.total_xp,0) totalXp FROM users u LEFT JOIN gamification_profiles g ON g.user_id=u.id AND g.reconciled_at IS NOT NULL WHERE u.public_profile=1 ORDER BY totalXp DESC,u.id ASC LIMIT ?',[Math.min(100,Math.max(1,Math.trunc(limit)))]);return rows.map((row:{id:number;name:string;totalXp:number})=>({id:row.id,name:row.name,totalXp:Number(row.totalXp)}));}
 }

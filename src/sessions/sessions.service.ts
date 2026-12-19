@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { createHash } from 'crypto';
+import { datedPage,pageLimit } from '../common/pagination';
 import { Session } from './entities/session.entity';
 import { CreateSessionDto } from './dto/create-session.dto';
 import { UpdateSessionDto } from './dto/update-session.dto';
@@ -51,6 +52,13 @@ export class SessionsService {
     });
   }
 
+  async pageByBook(bookId:number,userId:number,limit?:string,cursor?:string,date?:string,page?:string){
+    const book=await this.booksService.assertOwnedSummary(bookId,userId);
+    const q=this.sessionRepository.createQueryBuilder('s').where('s.bookId=:bookId',{bookId});
+    if(date!==undefined){if(!isCivilDate(date))throw new BadRequestException('Invalid date');q.andWhere('s.readAt=:dateFilter',{dateFilter:date});}
+    if(page!==undefined){const n=Number(page);if(!/^\d+$/.test(page)||!isPage(n)||n>book.totalPages)throw new BadRequestException('Invalid page');q.andWhere('s.start_page <= :page AND s.end_page >= :page',{page:n});}
+    return datedPage(q,'s','readAt',pageLimit(limit),cursor,false,true);
+  }
   async findAllByBook(bookId: number, userId: number): Promise<Session[]> {
     await this.booksService.assertOwnership(bookId, userId);
     return this.sessionRepository.find({ where: { bookId }, order: { readAt: 'DESC', id: 'DESC' } });
@@ -66,7 +74,7 @@ export class SessionsService {
   async streak(userId: number): Promise<{ readDates: string[] }> {
     const rows = await this.sessionRepository.manager.query(
       "SELECT DISTINCT DATE_FORMAT(s.readAt, '%Y-%m-%d') AS readDate FROM reading_sessions s INNER JOIN books b ON b.id = s.book_id WHERE b.users_Id = ? ORDER BY readDate", [userId]);
-    return { readDates: rows.map(row => row.readDate) };
+    return { readDates: rows.map((row:{readDate:string}) => row.readDate) };
   }
 
   private async mutate<T>(id: number, userId: number, action: (manager: EntityManager, book: Book, session: Session) => Promise<T>): Promise<T> {

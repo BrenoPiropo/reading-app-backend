@@ -24,7 +24,7 @@ describe('FS-04 privacy and FS-05 club authorization', () => {
     expect(validateSync(plainToInstance(ProfileVisibilityDto, { publicProfile: value }))).toEqual([]);
   });
   it('filters published content and constructs highlights without private session metrics', async () => {
-    const review = { id: 2, content: 'Public', rating: 5, createdAt: new Date(), book: { id: 10, title: 'Book', author: 'Author', coverUrl: null, user } };
+    const review = { id: 2, content: 'Public', rating: 5, createdAt: new Date(), book: { id: 10, title: 'Book', author: 'Author', coverUrl: null as string|null, user } };
     const reviews = { find: jest.fn().mockResolvedValue([review]) };
     const insights = { find: jest.fn().mockResolvedValue([]) };
     const result = await new FeedService(reviews as never, insights as never).findAll();

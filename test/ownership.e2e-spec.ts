@@ -23,7 +23,7 @@ import { User } from '../src/users/entities/user.entity';
 
 // Mirrors only the repository operations exercised here; no production DB is used.
 function memoryRepository<T extends { id: number }>(rows: T[]) {
-  const matches = (row: T, where: Partial<T>) => Object.entries(where).every(([k, v]) => row[k] === v);
+  const matches = (row: T, where: Partial<T>) => Object.entries(where).every(([k, v]) => row[k as keyof T] === v);
   return {
     findOne: async ({ where, order }: { where: Partial<T>; order?: any }) => {
       const found = rows.filter(row => matches(row, where));

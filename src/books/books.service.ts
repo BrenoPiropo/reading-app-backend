@@ -1,6 +1,10 @@
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, FindOptionsWhere } from 'typeorm';
+import { Repository, FindOptionsWhere, LessThan, In } from 'typeorm';
+import { Session } from '../sessions/entities/session.entity';
+import { idCursor,pageLimit,pageOf,encodeCursor } from '../common/pagination';
+import { readingMetrics } from './reading-metrics';
+import { publicBook } from './book-response';
 import { Insight } from '../insights/entities/insight.entity';
 import { Book, BookStatus } from './entities/book.entity';
 import { CreateBookDto } from './dto/create-book.dto';
@@ -68,6 +72,39 @@ export class BooksService {
     return this.bookRepository.find({ where: { userId }, relations: ['sessions'], order: { id: 'DESC', sessions: { readAt: 'DESC', id: 'DESC' } } });
   }
 
+  async shelfStats(userId:number){
+    // Narrow projections, no cartesian relation joins and no note contents.
+    const books=await this.bookRepository.find({where:{userId},select:{id:true,status:true,totalPages:true,currentPage:true}});
+    const ranges:{bookId:number;startPage:number;endPage:number}[]=await this.bookRepository.manager.query('SELECT s.book_id bookId,s.start_page startPage,s.end_page endPage FROM reading_sessions s JOIN books b ON b.id=s.book_id WHERE b.users_Id=?',[userId]);
+    const groups=new Map<number,typeof ranges>();
+    for(const range of ranges){const group=groups.get(range.bookId)||[];group.push(range);groups.set(range.bookId,group);}
+    return books.reduce((sum,b)=>{const m=readingMetrics(b.totalPages,b.currentPage,groups.get(b.id));return {books:sum.books+1,reading:sum.reading+Number(b.status===BookStatus.READING),pagesRead:sum.pagesRead+m.pagesRead,uniquePagesRead:sum.uniquePagesRead+m.uniquePagesRead};},{books:0,reading:0,pagesRead:0,uniquePagesRead:0});
+  }
+
+  async shelfPage(userId:number,rawLimit?:string,rawCursor?:string){
+    const limit=pageLimit(rawLimit),cursor=idCursor(rawCursor);
+    const books=await this.bookRepository.find({where:{userId,...(cursor?{id:LessThan(cursor)}:{})},order:{id:'DESC'},take:limit+1});
+    const page=pageOf(books,limit,b=>encodeCursor([b.id]));
+    const ranges=page.items.length?await this.bookRepository.manager.getRepository(Session).find({where:{bookId:In(page.items.map(b=>b.id))},select:{bookId:true,startPage:true,endPage:true}}):[];
+    const byBook=new Map<number,Session[]>();for(const r of ranges){const group=byBook.get(r.bookId)||[];group.push(r);byBook.set(r.bookId,group);}
+    return {...page,items:page.items.map(b=>({...publicBook(b),readingMetrics:readingMetrics(b.totalPages,b.currentPage,byBook.get(b.id))}))};
+  }
+  async bookSummary(id:number,userId:number){
+    const book=await this.assertOwnedSummary(id,userId);
+    const manager=this.bookRepository.manager;
+    const [ranges,noteCount,review]=await Promise.all([
+      manager.getRepository(Session).find({where:{bookId:id},select:{startPage:true,endPage:true}}),
+      manager.getRepository(Insight).count({where:{bookId:id}}),
+      manager.getRepository(Book).findOne({where:{id,userId},relations:['review']})
+    ]);
+    book.review=review?.review;
+    return {...publicBook(book),readingMetrics:readingMetrics(book.totalPages,book.currentPage,ranges),sessionCount:ranges.length,insightCount:noteCount};
+  }
+  async assertOwnedSummary(id:number,userId:number):Promise<Book>{
+    const book=await this.bookRepository.findOne({where:{id,userId}});
+    if(!book)throw new NotFoundException('Livro nao encontrado.');
+    return book;
+  }
   async findOne(id: number, userId: number): Promise<Book> {
     const book = await this.bookRepository.findOne({ where: { id, userId }, relations: ['sessions', 'insights', 'review'], order: { sessions: { readAt: 'DESC', id: 'DESC' }, insights: { createdAt: 'DESC', id: 'DESC' } } });
     if (!book) throw new NotFoundException('Livro não encontrado.');

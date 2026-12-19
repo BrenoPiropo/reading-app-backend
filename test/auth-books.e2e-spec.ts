@@ -30,7 +30,7 @@ describe('FS-02 authentication contract (real JWT, in-memory repositories)', () 
   beforeAll(async () => {
     const userRepo = {
       findOne: async ({ where }: { where: Partial<User> }) => {
-        const user = users.find(u => Object.entries(where).every(([k, v]) => u[k] === v));
+        const user = users.find(u => Object.entries(where).every(([k, v]) => u[k as keyof User] === v));
         if (!user) return null;
         const safe = { ...user };
         delete safe.password;
@@ -47,7 +47,7 @@ describe('FS-02 authentication contract (real JWT, in-memory repositories)', () 
     };
     const bookRepo = {
       create: (b: Book) => b,
-      save: async (b: Book) => { const saved = { ...b, id: books.length + 1, sessions: [] }; books.push(saved); return saved; },
+      save: async (b: Book) => { const saved = { ...b, id: books.length + 1, sessions: [] as Book["sessions"] }; books.push(saved); return saved; },
       find: async ({ where }: { where: Partial<Book> }) => books.filter(b => b.userId === where.userId),
       findOne: async ({ where }: { where: Partial<Book> }) => books.find(b => b.id === where.id && b.userId === where.userId),
     };

@@ -1,3 +1,4 @@
+import { AuthenticatedRequest } from '../common/authenticated-request';
 import {
   Controller,
   Post,
@@ -37,14 +38,14 @@ export class AuthController {
 
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  async logout(@Request() req) { await this.authService.logout(req.user); }
+  async logout(@Request() req:AuthenticatedRequest) { await this.authService.logout(req.user); }
 
   /**
    * Exemplo de Rota Protegida com JwtAuthGuard
    */
   @Get('profile')
   @UseGuards(JwtAuthGuard)
-  getProfile(@Request() req) {
+  getProfile(@Request() req:AuthenticatedRequest) {
     return {
       message: 'Acesso autorizado à rota protegida!',
       user: { id: req.user.id, name: req.user.name, email: req.user.email },
