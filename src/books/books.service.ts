@@ -65,11 +65,11 @@ export class BooksService {
   }
 
   findAll(userId: number): Promise<Book[]> {
-    return this.bookRepository.find({ where: { userId }, relations: ['sessions'] });
+    return this.bookRepository.find({ where: { userId }, relations: ['sessions'], order: { id: 'DESC', sessions: { readAt: 'DESC', id: 'DESC' } } });
   }
 
   async findOne(id: number, userId: number): Promise<Book> {
-    const book = await this.bookRepository.findOne({ where: { id, userId }, relations: ['sessions', 'insights', 'review'] });
+    const book = await this.bookRepository.findOne({ where: { id, userId }, relations: ['sessions', 'insights', 'review'], order: { sessions: { readAt: 'DESC', id: 'DESC' }, insights: { createdAt: 'DESC', id: 'DESC' } } });
     if (!book) throw new NotFoundException('Livro não encontrado.');
     return book;
   }

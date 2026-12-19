@@ -32,7 +32,7 @@ export class InsightsService {
 
   async findByBook(bookId: number, userId: number) {
     await this.books.assertOwnership(bookId, userId);
-    return this.repository.find({ where: { bookId }, order: { page: 'ASC' } });
+    return this.repository.find({ where: { bookId }, order: { createdAt: 'DESC', id: 'DESC' } });
   }
 
   async findOne(id: number, userId: number) {

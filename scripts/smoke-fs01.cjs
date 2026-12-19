@@ -95,6 +95,11 @@ async function main() {
     await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
     console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
     const bookB = await authRequest('/books', 201, 'POST', { ...bookPayload, title: 'Smoke FS03 B ' + suffix }, b.access_token);
+    if (process.argv.includes('--history-order')) {
+      const conn=await require('mysql2/promise').createConnection({host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME});
+      try { await require('./fs19-fs21-contract.cjs').verifyHistoryOrder(authRequest,{bookA:book,tokenA:token},conn); } finally { await conn.end(); }
+      return;
+    }
     if (process.argv.includes('--reading-notes')) {
       const conn = await require('mysql2/promise').createConnection({
         host: process.env.DB_HOST, port: Number(process.env.DB_PORT), user: process.env.DB_USER,

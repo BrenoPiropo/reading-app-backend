@@ -53,7 +53,7 @@ export class SessionsService {
 
   async findAllByBook(bookId: number, userId: number): Promise<Session[]> {
     await this.booksService.assertOwnership(bookId, userId);
-    return this.sessionRepository.find({ where: { bookId }, order: { readAt: 'DESC' } });
+    return this.sessionRepository.find({ where: { bookId }, order: { readAt: 'DESC', id: 'DESC' } });
   }
 
   async findOne(id: number, userId: number): Promise<Session> {
