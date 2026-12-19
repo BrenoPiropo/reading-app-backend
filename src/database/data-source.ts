@@ -10,5 +10,5 @@ export default new DataSource({
   database: process.env.DB_NAME || 'reading_app_db',
   entities: [__dirname + '/../**/*.entity{.ts,.js}'],
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
-  synchronize: false,
+  timezone: "Z", synchronize: false,
 });

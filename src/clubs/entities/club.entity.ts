@@ -18,6 +18,7 @@ export class Club {
   @Column({ type: 'varchar', nullable: true }) coverUrl: string;
   @Column({ type: 'enum', enum: ClubVisibility, default: ClubVisibility.PUBLIC }) visibility: ClubVisibility;
   @Column({ type: 'varchar', length: 12, nullable: true, unique: true }) inviteCode: string;
+  @Column({ name: 'invite_expires_at', type: 'datetime', nullable: true }) inviteExpiresAt: Date | null;
   @OneToMany(() => ClubMember, (member) => member.club, { cascade: true }) members: ClubMember[];
   @OneToMany(() => ClubMeeting, (meeting) => meeting.club, { cascade: true }) meetings: ClubMeeting[];
   @OneToMany(() => ClubGoal, (goal) => goal.club, { cascade: true }) goals: ClubGoal[];

@@ -8,9 +8,16 @@ describe('validateEnvironment', () => {
   };
 
   it('defaults to development', () => {
-    expect(validateEnvironment({}).NODE_ENV).toBe('development');
+    expect(() => validateEnvironment({})).toThrow();
+    expect(validateEnvironment({JWT_SECRET: 'x'.repeat(32)}).NODE_ENV).toBe('development');
   });
 
+  it('rejects unknown env and invalid values', () => {
+    expect(() => validateEnvironment({...production,NODE_ENV:'prod'})).toThrow();
+    expect(() => validateEnvironment({...production,JWT_TTL_SECONDS:7200})).toThrow();
+    expect(() => validateEnvironment({...production,DB_PORT:'abc'})).toThrow();
+    expect(() => validateEnvironment({...production,JWT_SECRET:'development-only-change-me-123456'})).toThrow();
+  });
   it('rejects missing production configuration', () => {
     expect(() => validateEnvironment({ NODE_ENV: 'production' })).toThrow();
   });
@@ -24,6 +31,6 @@ describe('validateEnvironment', () => {
   });
 
   it('accepts complete production configuration', () => {
-    expect(validateEnvironment(production)).toEqual(production);
+    expect(validateEnvironment(production)).toEqual({ ...production, JWT_TTL_SECONDS: 3600 });
   });
 });

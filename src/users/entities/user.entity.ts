@@ -9,8 +9,14 @@ export class User {
   @Column()
   name: string;
 
+  @Column({ name: 'public_profile', default: false })
+  publicProfile: boolean;
+
   @Column({ unique: true })
   email: string;
+
+  @Column({ name: 'auth_version', type: 'int', unsigned: true, default: 0 })
+  authVersion?: number;
 
   @Column({ select: false })
   password: string;
@@ -26,6 +32,9 @@ export class User {
 
   @Column({ name: 'reading_reminders_enabled', default: true })
   readingRemindersEnabled: boolean;
+
+  @Column({ name: 'time_zone', length: 64, default: 'America/Sao_Paulo' })
+  timeZone?: string;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

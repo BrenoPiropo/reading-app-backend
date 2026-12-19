@@ -15,7 +15,7 @@ describe('UsersService', () => {
     password: 'hashedpassword',
     createdAt: new Date(),
     books: [],
-    theme: 'dark',
+    theme: 'dark', publicProfile: false,
     dailyGoalPages: 20,
     clubNotificationsEnabled: true,
     readingRemindersEnabled: true,
@@ -51,7 +51,8 @@ describe('UsersService', () => {
     mockRepository.findOne.mockResolvedValue(null);
     const dto = { name: 'Breno', email: 'breno@email.com', password: '123' };
     const result = await service.create(dto);
-    expect(result).toEqual(mockUser);
+    expect(result).not.toHaveProperty('password');
+    expect(result.id).toBe(mockUser.id);
   });
 
   it('deve lancar ConflictException se o email ja existir', async () => {
@@ -63,7 +64,8 @@ describe('UsersService', () => {
   it('deve buscar usuario por ID', async () => {
     mockRepository.findOne.mockResolvedValue(mockUser);
     const result = await service.findOne(1);
-    expect(result).toEqual(mockUser);
+    expect(result).not.toHaveProperty('password');
+    expect(result.id).toBe(mockUser.id);
   });
 
   it('deve lancar NotFoundException se usuario nao existir', async () => {

@@ -1,15 +1,16 @@
-import { IsInt, IsString, Min, Max, IsOptional } from 'class-validator';
+import { IsInt, IsString, Min, Max, MinLength, MaxLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { MAX_DB_INT } from '../../books/reading-metrics';
+import { REVIEW_MIN, CONTENT_MAX } from '../../common/content-rules';
 
 export class CreateReviewDto {
-  @IsInt()
+  @IsInt() @Min(1) @Max(MAX_DB_INT)
   bookId: number;
 
-  @IsInt()
-  @Min(1)
-  @Max(5)
+  @IsInt() @Min(1) @Max(5)
   rating: number;
 
-  @IsOptional()
-  @IsString()
-  content?: string;
+  @Transform(({value}) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MinLength(REVIEW_MIN) @MaxLength(CONTENT_MAX)
+  content: string;
 }

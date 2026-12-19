@@ -36,6 +36,7 @@ jobs:
       - name: Smoke test do backend compilado (MySQL descartável)
         env:
           NODE_ENV: production
+          NOTIFICATIONS_WORKER_ENABLED: "false"
           PORT: 3100
           DB_HOST: 127.0.0.1
           DB_PORT: 3306
@@ -44,5 +45,17 @@ jobs:
           DB_NAME: readingapp_fs01_ci
           JWT_SECRET: ci-only-not-for-production-fs01-1234567890
           CORS_ORIGINS: http://localhost:3100
-        run: node scripts/smoke-fs01.cjs
+        run: |
+          node scripts/smoke-fs01.cjs
+          node scripts/smoke-fs01.cjs --privacy-clubs
+          docker exec "${{ job.services.mysql.id }}" mysql -uroot -pfs01_ci_root_only -e "SET GLOBAL log_bin_trust_function_creators = 1"
+          node scripts/smoke-fs01.cjs --atomic-sessions
+          node scripts/smoke-fs01.cjs --book-catalog
+          node scripts/smoke-fs01.cjs --reading-notes
+          node scripts/smoke-fs01.cjs --history-order
+          node scripts/smoke-fs01.cjs --fs22-fs26
+          node scripts/smoke-fs01.cjs --data-policy
+          node scripts/smoke-fs01.cjs --security-clubs
+          node scripts/smoke-fs01.cjs --gamification-push
       - run: npm audit --omit=dev --audit-level=high
+      - run: docker build --tag readingapp-backend:ci .

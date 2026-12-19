@@ -1,34 +1,38 @@
 import { Transform } from 'class-transformer';
-import { IsString, MinLength, IsOptional, IsIn, IsUrl, IsEnum } from 'class-validator';
+import { IsString, MinLength, IsOptional, IsIn, IsUrl, IsEnum, MaxLength } from 'class-validator';
 import { ClubVisibility } from '../entities/club.entity';
 
 
 export class CreateClubDto {
   @IsString()
-  @MinLength(3)
+  @Transform(({value}) => typeof value === 'string' ? value.trim() : value)
+  @MinLength(3) @MaxLength(150)
   name: string;
 
   @IsString()
-  @MinLength(2)
+  @Transform(({value}) => typeof value === 'string' ? value.trim() : value)
+  @MinLength(2) @MaxLength(80)
   genre: string;
 
   @IsString()
-  @MinLength(10)
+  @Transform(({value}) => typeof value === 'string' ? value.trim() : value)
+  @MinLength(10) @MaxLength(5000)
   description: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(180)
   currentBook?: string;
 
   @IsIn(['WEEKLY', 'MONTHLY', 'weekly', 'monthly'])
   readingPeriod: string;
 
   @IsOptional()
-  @IsUrl()
+  @IsUrl() @MaxLength(255)
   avatarUrl?: string;
 
   @IsOptional()
-  @IsUrl()
+  @IsUrl() @MaxLength(255)
   coverImage?: string;
 
   @Transform(({ value }) => typeof value === 'string' ? value.toUpperCase() : value)

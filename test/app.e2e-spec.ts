@@ -28,6 +28,7 @@ describe('ReadingApp HTTP (isolated)', () => {
     expect(Number.isNaN(Date.parse(response.body.timestamp))).toBe(false);
   });
 
+  it('GET /api/ready fails closed when no database is attached',async()=>{await request(app.getHttpServer()).get('/api/ready').expect(503);});
   it('GET /api returns the welcome message', async () => {
     await request(app.getHttpServer()).get('/api').expect(200).expect('Hello World!');
   });

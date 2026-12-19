@@ -1,9 +1,7 @@
-import { IsInt, IsOptional, IsString, IsUrl } from 'class-validator';
+import { IsString, MaxLength, MinLength } from 'class-validator';
+import { CreateBookDto } from './create-book.dto';
 
-export class AddExternalBookDto {
-  @IsString() externalId: string;
-  @IsString() title: string;
-  @IsString() author: string;
-  @IsOptional() @IsInt() totalPages?: number;
-  @IsOptional() @IsUrl() coverUrl?: string;
+export class AddExternalBookDto extends CreateBookDto {
+  @IsString() @MinLength(1) @MaxLength(40)
+  externalId: string;
 }

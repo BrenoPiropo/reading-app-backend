@@ -1,0 +1,158 @@
+openapi: 3.0.3
+info:
+  title: ReadingApp - Social and history contracts
+  version: 1.1.0
+servers:
+  - url: /api
+security:
+  - bearerAuth: []
+paths:
+  /feed/page:
+    get:
+      summary: Publicly consented posts only
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Recent posts, newest first; no private user fields
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/FeedPost'
+        '401':
+          description: Authentication required
+  /gamification/profile:
+    get:
+      summary: Own XP and mission status, server reconciled
+      responses:
+        '200':
+          description: Private gamification profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/XpProfile'
+  /clubs/page:
+    get:
+      summary: Public club summaries only
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of club summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /clubs/mine/page:
+    get:
+      summary: Summaries for clubs of the authenticated member
+      responses:
+        '200':
+          description: Membership-scoped page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /clubs/{clubId}/messages/page:
+    get:
+      summary: Latest messages first, member only; next cursor retrieves older messages
+      parameters:
+        - $ref: '#/components/parameters/ClubId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Page of messages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        '404':
+          description: Not a club member
+  /clubs/{clubId}/goals/{goalId}/complete:
+    post:
+      summary: Set member completion (idempotent; never toggle)
+      parameters:
+        - $ref: '#/components/parameters/ClubId'
+        - in: path
+          name: goalId
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '201':
+          description: Goal with completedUserIds of current members
+        '404':
+          description: Goal or membership unavailable
+  /notifications/tokens:
+    post:
+      summary: Register installation token when native capability is enabled
+      responses:
+        '201':
+          description: Registration accepted
+        '401':
+          description: Authentication required
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Limit:
+      in: query
+      name: limit
+      schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+    Cursor:
+      in: query
+      name: cursor
+      schema: {type: string}
+      description: Opaque cursor from previous response; reuse only with the same filters.
+    ClubId:
+      in: path
+      name: clubId
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    Page:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: {type: array, items: {type: object}}
+        nextCursor: {type: string, nullable: true}
+    FeedPost:
+      type: object
+      required: [id, type, user, book, content, rating, createdAt]
+      properties:
+        id: {type: string}
+        type: {type: string, enum: [insight, resenha]}
+        user:
+          type: object
+          properties:
+            id: {type: integer}
+            name: {type: string}
+        book:
+          type: object
+          properties:
+            id: {type: integer}
+            title: {type: string}
+            author: {type: string}
+            coverUrl: {type: string, nullable: true}
+        content: {type: string}
+        rating: {type: integer}
+        createdAt: {type: string, format: date-time}
+    XpProfile:
+      type: object
+      required: [totalXp, rank, nextRank, rankProgress, stats, missions]
+      properties:
+        totalXp: {type: integer}
+        rank: {type: object}
+        nextRank: {type: object, nullable: true}
+        rankProgress: {type: integer, minimum: 0, maximum: 100}
+        stats: {type: object}
+        missions: {type: array, items: {type: object}}

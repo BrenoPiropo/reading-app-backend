@@ -34,6 +34,8 @@ describe('BooksService', () => {
       remove: jest.fn().mockResolvedValue(undefined),
     };
 
+    const manager = { getRepository: () => mockRepository, transaction: async (_isolation: string, action: any) => action(manager) };
+    mockRepository.manager = manager;
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BooksService,
