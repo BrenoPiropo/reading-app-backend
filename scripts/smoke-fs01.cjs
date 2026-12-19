@@ -74,6 +74,11 @@ async function main() {
     await authRequest('/books/' + book.id, 404, 'GET', undefined, b.access_token);
     await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
     console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
+    const bookB = await authRequest('/books', 201, 'POST', { ...bookPayload, title: 'Smoke FS03 B ' + suffix }, b.access_token);
+    await require('./fs03-contract.cjs').verifyOwnership(authRequest, {
+      bookA: book, bookB, tokenA: token, tokenB: b.access_token, suffix,
+    });
+
 
   } finally {
     if (child.exitCode === null && child.signalCode === null && child.pid) {

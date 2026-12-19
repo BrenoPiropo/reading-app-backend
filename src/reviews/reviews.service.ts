@@ -1,2 +1,49 @@
-import { Injectable,NotFoundException } from '@nestjs/common';import { InjectRepository } from '@nestjs/typeorm';import { Repository } from 'typeorm';import { Review } from './entities/review.entity';import { CreateReviewDto } from './dto/create-review.dto';import { UpdateReviewDto } from './dto/update-review.dto';import { BooksService } from '../books/books.service';
-@Injectable() export class ReviewsService{constructor(@InjectRepository(Review)private readonly repository:Repository<Review>,private readonly books:BooksService){} async create(dto:CreateReviewDto,userId:number){await this.books.assertOwnership(dto.bookId,userId);const old=await this.repository.findOne({where:{bookId:dto.bookId}});if(old)return this.repository.save(this.repository.merge(old,{rating:dto.rating,content:dto.content??old.content}));return this.repository.save(this.repository.create({bookId:dto.bookId,rating:dto.rating,content:dto.content||''}))} async findByBook(bookId:number,userId:number){await this.books.assertOwnership(bookId,userId);const r=await this.repository.findOne({where:{bookId}});if(!r)throw new NotFoundException('Resenha não encontrada para este livro.');return r} async findOne(id:number,userId:number){const r=await this.repository.findOne({where:{id}});if(!r)throw new NotFoundException('Resenha não encontrada.');await this.books.assertOwnership(r.bookId,userId);return r} async update(id:number,dto:UpdateReviewDto,userId:number){const r=await this.findOne(id,userId);return this.repository.save(this.repository.merge(r,dto))}async remove(id:number,userId:number){await this.repository.remove(await this.findOne(id,userId))}}
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { Review } from './entities/review.entity';
+import { CreateReviewDto } from './dto/create-review.dto';
+import { UpdateReviewDto } from './dto/update-review.dto';
+import { BooksService } from '../books/books.service';
+
+@Injectable()
+export class ReviewsService {
+  constructor(
+    @InjectRepository(Review) private readonly repository: Repository<Review>,
+    private readonly books: BooksService,
+  ) {}
+
+  async create(dto: CreateReviewDto, userId: number) {
+    await this.books.assertOwnership(dto.bookId, userId);
+    const old = await this.repository.findOne({ where: { bookId: dto.bookId } });
+    if (old) return this.repository.save(this.repository.merge(old, { rating: dto.rating, content: dto.content ?? old.content }));
+    return this.repository.save(this.repository.create({ bookId: dto.bookId, rating: dto.rating, content: dto.content || '' }));
+  }
+
+  async findByBook(bookId: number, userId: number) {
+    await this.books.assertOwnership(bookId, userId);
+    const review = await this.repository.findOne({ where: { bookId } });
+    if (!review) throw new NotFoundException('Resenha não encontrada para este livro.');
+    return review;
+  }
+
+  async findOne(id: number, userId: number) {
+    const review = await this.repository.findOne({ where: { id } });
+    if (!review) throw new NotFoundException('Resenha não encontrada.');
+    await this.books.assertOwnership(review.bookId, userId);
+    return review;
+  }
+
+  async update(id: number, dto: UpdateReviewDto, userId: number) {
+    const review = await this.findOne(id, userId);
+    if ('bookId' in dto) throw new BadRequestException('O livro da resenha é imutável.');
+    return this.repository.save(this.repository.merge(review, {
+      ...(dto.rating !== undefined ? { rating: dto.rating } : {}),
+      ...(dto.content !== undefined ? { content: dto.content } : {}),
+    }));
+  }
+
+  async remove(id: number, userId: number) {
+    await this.repository.remove(await this.findOne(id, userId));
+  }
+}

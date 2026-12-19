@@ -34,12 +34,18 @@ export class SessionsService {
 
   async update(id: number, dto: UpdateSessionDto, userId: number): Promise<Session> {
     const session = await this.findOne(id, userId);
+    if ('bookId' in dto) throw new BadRequestException('O livro da sessão é imutável.');
     const start = dto.startPage ?? session.startPage; const end = dto.endPage ?? session.endPage;
     if (end < start) throw new BadRequestException('A página final não pode ser menor que a inicial.');
     const book = await this.booksService.assertOwnership(session.bookId, userId);
     if (end > book.totalPages) throw new BadRequestException('A página final excede o total do livro.');
     const readAt = dto.readAt ? dto.readAt.split('T')[0] as any : session.readAt;
-    const saved = await this.sessionRepository.save(this.sessionRepository.merge(session, { ...dto, readAt }));
+    const saved = await this.sessionRepository.save(this.sessionRepository.merge(session, {
+      startPage: start,
+      endPage: end,
+      ...(dto.durationMinutes !== undefined ? { durationMinutes: dto.durationMinutes } : {}),
+      readAt,
+    }));
     if (end > (book.currentPage || 0)) await this.booksService.update(book.id, { currentPage: end }, userId);
     return saved;
   }
