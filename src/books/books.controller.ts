@@ -15,7 +15,7 @@ export class BooksController {
   @Post('external') async addExternal(@Request() req:AuthenticatedRequest, @Body() dto: AddExternalBookDto) { return publicBook(await this.booksService.upsertAndAddToShelf(dto, req.user.id)); }
   @Get() async findAll(@Request() req:AuthenticatedRequest) { return (await this.booksService.findAll(req.user.id)).map(withMetrics); }
   @Get('stats') stats(@Request() req:AuthenticatedRequest){return this.booksService.shelfStats(req.user.id);}
-  @Get('page') shelfPage(@Request() req:AuthenticatedRequest,@Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.booksService.shelfPage(req.user.id,limit,cursor);}
+  @Get('page') shelfPage(@Request() req:AuthenticatedRequest,@Query('limit') limit?:string,@Query('cursor') cursor?:string,@Query('q') q?:string,@Query('status') status?:string){return this.booksService.shelfPage(req.user.id,limit,cursor,q,status);}
   @Get(':id/summary') summary(@Request() req:AuthenticatedRequest,@Param('id',ParseIntPipe) id:number){return this.booksService.bookSummary(id,req.user.id);}
   @Get(':id') async findOne(@Request() req:AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) { return withMetrics(await this.booksService.findOne(id, req.user.id)); }
   @Patch(':id') async update(@Request() req:AuthenticatedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateBookDto) { return publicBook(await this.booksService.update(id, dto, req.user.id)); }

@@ -19,7 +19,7 @@ for (const [key, value] of Object.entries(required)) {
 async function main() {
   const root = path.resolve(__dirname, '..');
   const child = spawn(process.execPath, [path.join(root, 'dist', 'main.js')], {
-    cwd: root, env: process.env, stdio: 'inherit', windowsHide: true,
+    cwd: root, env: {...process.env, APP_ENV:"development", SOCIAL_ENABLED:process.argv.includes("--reading-scope")?"false":"true"}, stdio: 'inherit', windowsHide: true,
   });
   let spawnError;
   child.on('error', error => { spawnError = error; });
@@ -50,6 +50,10 @@ async function main() {
       const text = await response.text();
       return text ? JSON.parse(text) : undefined;
     };
+    if(process.argv.includes('--fs44-social')){
+      const conn=await require('mysql2/promise').createConnection({host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME});
+      try{await require('./fs44-social-contract.cjs').verifySocial(authRequest,conn);}finally{await conn.end();}return;
+    }
     if (process.argv.includes('--gamification-push')) {
       const options={host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME};
       const conn=await require('mysql2/promise').createConnection(options);
@@ -94,6 +98,10 @@ async function main() {
     await authRequest('/books/' + book.id, 404, 'GET', undefined, b.access_token);
     await authRequest('/books', 401, 'GET', undefined, 'invalid-token');
     console.log('Smoke FS-02: registration, login, profile, create/list, forged owner rejection, isolated accounts, invalid JWT.');
+    if (process.argv.includes('--reading-scope')) {
+      await require('./fs62-reading-scope.cjs').verifyReadingScope(authRequest, {token,bookId:book.id});
+      return;
+    }
     const bookB = await authRequest('/books', 201, 'POST', { ...bookPayload, title: 'Smoke FS03 B ' + suffix }, b.access_token);
     if (process.argv.includes('--data-policy')) {
       const conn=await require('mysql2/promise').createConnection({host:process.env.DB_HOST,port:Number(process.env.DB_PORT),user:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME});

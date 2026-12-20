@@ -45,9 +45,12 @@ export class InsightsService {
     });
   }
 
-  async pageByBook(bookId:number,userId:number,rawLimit?:string,cursor?:string,date?:string,page?:string,session?:string,order?:string){
+  async pageByBook(bookId:number,userId:number,rawLimit?:string,cursor?:string,date?:string,page?:string,session?:string,order?:string,search?:string){
     const book=await this.books.assertOwnedSummary(bookId,userId),limit=pageLimit(rawLimit);
     const q=this.repository.createQueryBuilder('i').leftJoinAndSelect('i.session','s').where('i.bookId=:bookId',{bookId});
+    if(search!==undefined&&typeof search!=='string')throw new BadRequestException('Pesquisa inválida.');
+    const term=search?.trim();if(term&&term.length>120)throw new BadRequestException('Pesquisa muito longa.');
+    if(term)q.andWhere("i.content LIKE :term ESCAPE '!'",{term:'%'+term.replace(/[!%_]/g,c=>'!'+c)+'%'});
     if(date!==undefined){if(!isCivilDate(date))throw new BadRequestException('Invalid date');q.andWhere("COALESCE(s.readAt,DATE(i.created_at))=:day",{day:date});}
     if(page!==undefined){const n=Number(page);if(!/^\d+$/.test(page)||!isPage(n)||n>book.totalPages)throw new BadRequestException('Invalid page');q.andWhere('i.page=:page',{page:n});}
     if(session==='unlinked')q.andWhere('i.session_id IS NULL');

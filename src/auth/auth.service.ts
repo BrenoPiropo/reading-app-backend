@@ -5,7 +5,7 @@ import {
   ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
+import { AccountSessions } from './account-sessions';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
@@ -20,6 +20,7 @@ export interface AuthResponse {
     email: string;
   };
   access_token: string;
+  refresh_token: string;
 }
 
 @Injectable()
@@ -27,7 +28,7 @@ export class AuthService {
   constructor(
     @InjectRepository(User)
     private readonly userRepository: Repository<User>,
-    private readonly jwtService: JwtService,
+    private readonly sessions: AccountSessions,
   ) {}
 
   async register(registerDto: RegisterDto): Promise<AuthResponse> {
@@ -55,16 +56,7 @@ export class AuthService {
       throw new InternalServerErrorException('Nao foi possivel cadastrar a conta.');
     }
 
-    const token = this.generateToken(savedUser);
-
-    return {
-      user: {
-        id: savedUser.id,
-        name: savedUser.name,
-        email: savedUser.email,
-      },
-      access_token: token,
-    };
+    return this.sessions.issue(savedUser);
   }
 
   async login(loginDto: LoginDto): Promise<AuthResponse> {
@@ -88,24 +80,11 @@ export class AuthService {
       throw new UnauthorizedException('E-mail ou senha incorretos.');
     }
 
-    const token = this.generateToken(user);
-
-    return {
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-      },
-      access_token: token,
-    };
+    return this.sessions.issue(user);
   }
 
-  async logout(user: User): Promise<void> {
-    await this.userRepository.increment({ id: user.id, authVersion: user.authVersion ?? 0 }, 'authVersion', 1);
-  }
-
-  private generateToken(user: User): string {
-    const payload = { sub: user.id, email: user.email, version: user.authVersion ?? 0 };
-    return this.jwtService.sign(payload);
+  async logout(user: User & {sessionId?:string}): Promise<void> {
+    if(user.sessionId) await this.sessions.revoke(user,user.sessionId);
+    else await this.userRepository.increment({id:user.id,authVersion:user.authVersion??0}, "authVersion",1);
   }
 }

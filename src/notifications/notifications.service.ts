@@ -13,11 +13,12 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
   constructor(private readonly db:DataSource,private readonly provider:ExpoPushProvider){}
   onModuleInit(){if(process.env.NOTIFICATIONS_WORKER_ENABLED!=='true')return;this.timer=setInterval(()=>void this.tick(),60000);this.timer.unref();void this.tick();}
   onModuleDestroy(){if(this.timer)clearInterval(this.timer);}
-  async registerToken(userId:number,token:string,platform:string,installationKey:string,version:number,expires:number,timeZone?:string){
+  async registerToken(userId:number,token:string,platform:string,installationKey:string,version:number,expires:number,timeZone?:string,sessionId?:string){
     const installation=hash(installationKey.toLowerCase());
     try{return await this.db.transaction(async m=>{
       const [user]=await m.query('SELECT auth_version version FROM users WHERE id=? FOR UPDATE',[userId]);
       if(!user||Number(user.version)!==version||!Number.isSafeInteger(expires)||expires*1000<=Date.now())throw new UnauthorizedException();
+      if(sessionId&&!(await m.query("SELECT id FROM auth_sessions WHERE id=? AND user_id=? AND revoked_at IS NULL AND expires_at>UTC_TIMESTAMP()",[sessionId,userId])).length)throw new UnauthorizedException();
       if(timeZone)await m.query('UPDATE users SET time_zone=? WHERE id=?',[timeZone,userId]);
       const [existing]=await m.query('SELECT id,user_id userId,installation_hash installation,token,auth_version version,is_active active FROM push_tokens WHERE installation_hash=? FOR UPDATE',[installation]);
       const [owner]=await m.query('SELECT id,user_id userId,installation_hash installation FROM push_tokens WHERE token=? FOR UPDATE',[token]);
@@ -28,6 +29,7 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
         const changed=!existing||!existing.active||Number(existing.userId)!==userId||existing.token!==token||Number(existing.version)!==version;
         await m.query('UPDATE push_tokens SET user_id=?,token=?,platform=?,installation_hash=?,auth_version=?,expires_at=?,is_active=1,binding_version=binding_version+?,updated_at=UTC_TIMESTAMP() WHERE id=?',[userId,token,platform,installation,version,new Date(Date.now()+30*86400000),changed?1:0,id]);
       }else await m.query('INSERT INTO push_tokens(user_id,token,platform,installation_hash,auth_version,expires_at,is_active,binding_version) VALUES (?,?,?,?,?,?,1,1)',[userId,token,platform,installation,version,new Date(Date.now()+30*86400000)]);
+      if(sessionId)await m.query("UPDATE push_tokens SET auth_session_id=? WHERE installation_hash=?",[sessionId,installation]);
       return {registered:true};
     });}catch(error){if(error?.code==='ER_DUP_ENTRY'||error?.driverError?.code==='ER_DUP_ENTRY')throw new ConflictException('Vinculo concorrente; tente novamente.');if(error instanceof HttpException)throw error;throw new InternalServerErrorException('Nao foi possivel registrar o dispositivo.');}
   }
@@ -48,7 +50,7 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
   }
   private async lastRead(userId:number,localDate:string){const [row]=await this.db.query("SELECT DATE_FORMAT(MAX(s.readAt),'%Y-%m-%d') lastRead FROM reading_sessions s JOIN books b ON b.id=s.book_id WHERE b.users_Id=? AND s.readAt<=?",[userId,localDate]);return row?.lastRead||null;}
   async enqueueInactive(now=new Date()){
-    const users=await this.db.query('SELECT u.id,u.time_zone zone,u.created_at created FROM users u WHERE u.reading_reminders_enabled=1 AND EXISTS(SELECT 1 FROM push_tokens t WHERE t.user_id=u.id AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP())');
+    const users=await this.db.query('SELECT u.id,u.time_zone zone,u.created_at created FROM users u WHERE u.reading_reminders_enabled=1 AND EXISTS(SELECT 1 FROM push_tokens t WHERE t.user_id=u.id AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP() AND (t.auth_session_id IS NULL OR EXISTS(SELECT 1 FROM auth_sessions s WHERE s.id=t.auth_session_id AND s.user_id=t.user_id AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP())))');
     for(const u of users){const local=localClock(now,u.zone);if(inactivityEligible(now,u.zone,new Date(u.created),await this.lastRead(u.id,local.date)))await this.enqueue(u.id,'READING_INACTIVITY','Sua leitura espera','Confira sua estante.',now,'inactivity:'+u.id+':'+local.date,{localDate:local.date});}
   }
   private async eligible(job:any,now=new Date()){
@@ -73,7 +75,7 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
   private async change(job:any,owner:string,d:any,status:string,error:string|null,next:Date|null=null,ticket:string|null=null){
     await this.db.query('UPDATE notification_deliveries d JOIN notification_jobs j ON j.id=d.job_id SET d.status=?,d.last_error=?,d.next_at=COALESCE(?,d.next_at),d.ticket_id=? WHERE d.id=? AND j.lease_owner=? AND j.status=\'processing\'',[status,error,next,ticket,d.id,owner]);
   }
-  private async currentToken(job:any,d:any){const [token]=await this.db.query('SELECT t.token FROM push_tokens t JOIN users u ON u.id=t.user_id WHERE t.id=? AND t.user_id=? AND t.binding_version=? AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP()',[d.token_id,job.userId,d.binding_version]);return token?.token as string|undefined;}
+  private async currentToken(job:any,d:any){const [token]=await this.db.query('SELECT t.token FROM push_tokens t JOIN users u ON u.id=t.user_id WHERE t.id=? AND t.user_id=? AND t.binding_version=? AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP() AND (t.auth_session_id IS NULL OR EXISTS(SELECT 1 FROM auth_sessions s WHERE s.id=t.auth_session_id AND s.user_id=t.user_id AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP()))',[d.token_id,job.userId,d.binding_version]);return token?.token as string|undefined;}
   private async outcome(job:any,owner:string,d:any,result:ExpoOutcome,receipt:boolean){
     if(result.status==='ok'){
       if(receipt){await this.change(job,owner,d,'sent',null,null,d.ticket_id);return;}
@@ -111,7 +113,7 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
         const [count]=await this.db.query('SELECT COUNT(*) total FROM notification_deliveries WHERE job_id=?',[id]);
         if(!Number(count.total)){
           if(!await this.eligible(job)){await this.finish(id,owner,'cancelled','PREFERENCE_OR_MEMBERSHIP');continue;}
-          await this.db.query("INSERT IGNORE INTO notification_deliveries(id,job_id,token_id,binding_version,next_at) SELECT UUID(),?,t.id,t.binding_version,UTC_TIMESTAMP() FROM push_tokens t JOIN users u ON u.id=t.user_id WHERE t.user_id=? AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP()",[id,job.userId]);
+          await this.db.query("INSERT IGNORE INTO notification_deliveries(id,job_id,token_id,binding_version,next_at) SELECT UUID(),?,t.id,t.binding_version,UTC_TIMESTAMP() FROM push_tokens t JOIN users u ON u.id=t.user_id WHERE t.user_id=? AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP() AND (t.auth_session_id IS NULL OR EXISTS(SELECT 1 FROM auth_sessions s WHERE s.id=t.auth_session_id AND s.user_id=t.user_id AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP()))",[id,job.userId]);
         }
         const deliveries=await this.db.query("SELECT * FROM notification_deliveries WHERE job_id=? AND status IN ('pending','ticket') AND next_at<=UTC_TIMESTAMP() LIMIT 100",[id]);
         for(const d of deliveries)await this.handle(job,owner,d);

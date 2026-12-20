@@ -10,8 +10,8 @@ export class Insight {
   @PrimaryGeneratedColumn()
   id: number;
 
-  @Column({ nullable: true })
-  page: number;
+  @Column({ type: "int", nullable: true })
+  page: number | null;
 
   @Column({ type: 'text' })
   content: string;
@@ -28,11 +28,11 @@ export class Insight {
   // Adicionado nullable: true para o banco aceitar insights sem sessão
   @ManyToOne(() => Session, (session) => session.insights, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'session_id', foreignKeyConstraintName: 'FK_insights_session_set_null' })
-  session: Session;
+  session: Session | null;
 
   // AVISAMOS O MYSQL QUE ESTA COLUNA PODE FICAR VAZIA
-  @Column({ name: 'session_id', nullable: true })
-  sessionId: number;
+  @Column({ name: 'session_id', type: "int", nullable: true })
+  sessionId: number | null;
 
   // ADICIONADO: Data de criação automática (O Frontend precisa disso para renderizar a lista!)
   @CreateDateColumn({ name: 'created_at' })

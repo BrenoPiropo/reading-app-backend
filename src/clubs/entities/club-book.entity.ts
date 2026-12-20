@@ -7,12 +7,12 @@ export class ClubBook {
  @Column({name:'club_id'}) clubId:string;
  @ManyToOne(()=>Club,{onDelete:'CASCADE'}) @JoinColumn({name:'club_id'}) club:Club;
  @Column({length:180}) title:string;
- @Column({length:150,nullable:true}) author:string;
- @Column({name:'cover_url',nullable:true}) coverUrl:string;
+ @Column({type:"varchar",length:150,nullable:true}) author:string|null;
+ @Column({name:'cover_url',type:"varchar",nullable:true}) coverUrl:string|null;
  @Column({name:'total_pages',type:'int',default:0}) totalPages:number;
  @Column({type:'enum',enum:ClubBookStatus,default:ClubBookStatus.CURRENT}) status:ClubBookStatus;
- @Column({name:'started_at',type:'date',nullable:true}) startedAt:string;
- @Column({name:'completed_at',type:'date',nullable:true}) completedAt:string;
+ @Column({name:'started_at',type:'date',nullable:true}) startedAt:string|null;
+ @Column({name:'completed_at',type:'date',nullable:true}) completedAt:string|null;
  @CreateDateColumn({name:'created_at'}) createdAt:Date;
  @UpdateDateColumn({name:'updated_at'}) updatedAt:Date;
 }

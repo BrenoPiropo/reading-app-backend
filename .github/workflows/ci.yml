@@ -33,6 +33,7 @@ jobs:
       - run: npm test -- --runInBand
       - run: npm run test:e2e -- --runInBand
       - run: npm run build
+      - run: node --test scripts/test-backup-release.cjs
       - name: Smoke test do backend compilado (MySQL descartável)
         env:
           NODE_ENV: production
@@ -57,5 +58,7 @@ jobs:
           node scripts/smoke-fs01.cjs --data-policy
           node scripts/smoke-fs01.cjs --security-clubs
           node scripts/smoke-fs01.cjs --gamification-push
+          node scripts/smoke-fs01.cjs --fs44-social
+          node scripts/smoke-fs01.cjs --reading-scope
       - run: npm audit --omit=dev --audit-level=high
       - run: docker build --tag readingapp-backend:ci .

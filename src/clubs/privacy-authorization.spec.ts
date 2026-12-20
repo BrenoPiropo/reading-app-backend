@@ -13,7 +13,7 @@ describe('FS-04 privacy and FS-05 club authorization', () => {
   const user = { id: 1, name: 'Test reader', email: 'private@example.test', password: 'not-public' };
   const member = { id: 'm1', clubId: 'c1', role: ClubRole.LEADER, userId: 1, user } as ClubMember;
   const ordinary = { id: 'm2', clubId: 'c1', role: ClubRole.MEMBER, userId: 2, user: { ...user, id: 2 } } as ClubMember;
-  const club = { id: 'c1', name: 'Club', visibility: ClubVisibility.PRIVATE, inviteCode: 'TESTCODE', inviteExpiresAt: new Date(Date.now() + 60000), members: [member, ordinary], meetings: [], goals: [] } as Club;
+  const club = Object.assign(new Club(), { id: 'c1', name: 'Club', visibility: ClubVisibility.PRIVATE, inviteCode: 'TESTCODE', inviteExpiresAt: new Date(Date.now() + 60000), members: [member, ordinary], meetings: [], goals: [] });
 
   it.each([undefined, null, 'true', 1])('requires explicit boolean publication (%s)', value => {
     expect(validateSync(plainToInstance(ContentVisibilityDto, { isPublic: value })).length).toBeGreaterThan(0);
@@ -66,8 +66,8 @@ describe('FS-04 privacy and FS-05 club authorization', () => {
   it('rejects missing direct-service identity before any membership lookup', async () => {
     const members = { findOne: jest.fn() };
     const service = new ClubsService({} as never, members as never, {} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
-    await expect(service.assertMember('c1', undefined)).rejects.toMatchObject({ status: 403 });
-    await expect(service.assertMember(undefined, 1)).rejects.toMatchObject({ status: 403 });
+    await expect(service.assertMember('c1', undefined as never)).rejects.toMatchObject({ status: 403 });
+    await expect(service.assertMember(undefined as never, 1)).rejects.toMatchObject({ status: 403 });
     expect(members.findOne).not.toHaveBeenCalled();
   });
   it('denies direct non-leader privileged operations before querying clubs', async () => {

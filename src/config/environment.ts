@@ -9,6 +9,15 @@ export function validateEnvironment(config: Record<string, unknown>) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DB_PORT invalida.');
   const appPort = Number(config.PORT ?? 3000);
   if (!Number.isInteger(appPort) || appPort < 1 || appPort > 65535) throw new Error('PORT invalida.');
+  const stage = config.APP_ENV === undefined ? undefined : String(config.APP_ENV);
+  if (stage && !['development', 'staging', 'production'].includes(stage)) throw new Error('APP_ENV inválido.');
+  if (stage === 'staging' || stage === 'production') {
+    if (env !== 'production') throw new Error('Release exige NODE_ENV=production.');
+    if (config.DB_NAME !== 'readingapp_' + stage) throw new Error('Banco incompatível com APP_ENV.');
+    const origins = String(config.CORS_ORIGINS ?? '').split(',').map(x => x.trim());
+    if (!origins.length || origins.some(x => !/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(x))) throw new Error('Release exige origens HTTPS.');
+    if (config.SOCIAL_ENABLED === 'true') throw new Error('Social público não homologado.');
+  }
   if (env === 'production') {
     const required = ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'CORS_ORIGINS'];
     const missing = required.filter(key => !config[key]);

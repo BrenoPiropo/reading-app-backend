@@ -98,11 +98,12 @@ export class SessionsService {
       const end = dto.endPage === undefined ? session.endPage : dto.endPage;
       this.validatePages(start, end, book);
       const repo = manager.getRepository(Session);
-      return repo.save(repo.merge(session, {
+      await repo.update({ id: session.id, bookId: book.id }, {
         startPage: start, endPage: end,
         ...(dto.durationMinutes !== undefined ? { durationMinutes: dto.durationMinutes } : {}),
         readAt: dto.readAt === undefined ? session.readAt : dto.readAt,
-      }));
+      });
+      return repo.findOneByOrFail({id:session.id,bookId:book.id});
     });
   }
 

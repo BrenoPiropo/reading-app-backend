@@ -1,5 +1,6 @@
+import { socialEnabled } from '../common/social-scope.guard';
 import { AuthenticatedRequest } from '../common/authenticated-request';
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Headers, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ParseUUIDPipe, Get, Header, Param, Patch, Post, Query, Headers, Request, UseGuards } from '@nestjs/common';
 import { ClubsService } from './clubs.service';
 import { CreateClubDto } from './dto/create-club.dto';
 import { JoinPrivateClubDto } from './dto/join-private-club.dto';
@@ -26,7 +27,12 @@ export class ClubsController {
 
   @Header('Cache-Control', 'no-store')
   @Get('mine')
-  findMine(@Request() request:AuthenticatedRequest) { return this.service.findForUser(request.user.id); }
+  async findMine(@Request() request:AuthenticatedRequest) {
+    const clubs = await this.service.findForUser(request.user.id);
+    if (socialEnabled(process.env)) return clubs;
+    return clubs.filter(club => club.members.some(member => member.userId === request.user.id && member.role === 'LEADER'))
+      .map(club => ({id:club.id,name:club.name,members:club.members.map(member=>({id:member.id,userId:member.userId,role:member.role,user:member.user}))}));
+  }
 
   @Post()
   create(@Request() request:AuthenticatedRequest, @Body() dto: CreateClubDto) {
@@ -95,6 +101,10 @@ export class ClubsController {
   completed(@Request() request:AuthenticatedRequest,@Param('clubId') clubId: string, @Param('goalId') goalId: string) {
     return this.service.getCompletedGoalUsers(clubId, goalId, request.user.id);
   }
+
+  @UseGuards(ClubLeaderGuard)
+  @Post(':clubId/leadership/:memberId')
+  transfer(@Request() req:AuthenticatedRequest,@Param('clubId',ParseUUIDPipe) clubId:string,@Param('memberId',ParseUUIDPipe) memberId:string){return this.service.transferLeadership(clubId,req.user.id,memberId);}
 
   @UseGuards(ClubLeaderGuard)
   @Delete(':clubId/members/:memberId')

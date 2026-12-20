@@ -1,3 +1,4 @@
+import { SocialScopeGuard } from './common/social-scope.guard';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -18,6 +19,6 @@ import { FeedModule } from './feed/feed.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { GamificationModule } from './gamification/gamification.module';
 
-@Module({ imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }), ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]), TypeOrmModule.forRootAsync({ inject: [ConfigService], useFactory: (c: ConfigService) => ({ type: 'mysql', host: c.get('DB_HOST', 'localhost'), port: Number(c.get('DB_PORT', 3306)), username: c.get('DB_USER', 'root'), password: c.get('DB_PASSWORD', ''), database: c.get('DB_NAME', 'reading_app_db'), entities: [__dirname + '/**/*.entity{.ts,.js}'], migrations: [__dirname + '/database/migrations/*{.ts,.js}'], migrationsRun: c.get('NODE_ENV') === 'production', timezone: "Z", synchronize: false }) }), BooksModule, SessionsModule, InsightsModule, ReviewsModule, UsersModule, ClubsModule, AuthModule, FeedModule, GamificationModule, NotificationsModule], controllers: [AppController], providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_GUARD, useClass: JwtAuthGuard }] })
+@Module({ imports: [ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }), ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]), TypeOrmModule.forRootAsync({ inject: [ConfigService], useFactory: (c: ConfigService) => ({ type: 'mysql', host: c.get('DB_HOST', 'localhost'), port: Number(c.get('DB_PORT', 3306)), username: c.get('DB_USER', 'root'), password: c.get('DB_PASSWORD', ''), database: c.get('DB_NAME', 'reading_app_db'), entities: [__dirname + '/**/*.entity{.ts,.js}'], migrations: [__dirname + '/database/migrations/*{.ts,.js}'], migrationsRun: c.get('NODE_ENV') === 'production', timezone: "Z", dateStrings: ["DATE"], synchronize: false }) }), BooksModule, SessionsModule, InsightsModule, ReviewsModule, UsersModule, ClubsModule, AuthModule, FeedModule, GamificationModule, NotificationsModule], controllers: [AppController], providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }, { provide: APP_GUARD, useClass: JwtAuthGuard }, { provide: APP_GUARD, useClass: SocialScopeGuard }] })
 export class AppModule {
 }

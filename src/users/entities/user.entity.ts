@@ -18,6 +18,9 @@ export class User {
   @Column({ name: 'auth_version', type: 'int', unsigned: true, default: 0 })
   authVersion?: number;
 
+  @Column({ name: "email_verified_at", type: "datetime", nullable: true })
+  emailVerifiedAt?: Date | null;
+
   @Column({ select: false })
   password: string;
 

@@ -28,8 +28,8 @@ export function validInsightPage(value: unknown, total: number): number | null {
 }
 
 // Aliases are retained for older clients but may not contradict the canonical field.
-export function insightFields(dto: { content?: string; quote?: string; page?: number; pageNumber?: number },
-  total: number, existing?: { content: string; page: number }) {
+export function insightFields(dto: { content?: string; quote?: string; page?: number | null; pageNumber?: number | null },
+  total: number, existing?: { content: string; page: number | null }) {
   const content = dto.content !== undefined ? dto.content : dto.quote !== undefined ? dto.quote : existing?.content;
   if (dto.content !== undefined && dto.quote !== undefined && validContent(dto.content, INSIGHT_MIN) !== validContent(dto.quote, INSIGHT_MIN))
     throw new BadRequestException('Conteúdo e quote não podem divergir.');

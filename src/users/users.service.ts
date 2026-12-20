@@ -49,7 +49,7 @@ export class UsersService {
           if (dto.password !== undefined && Buffer.byteLength(dto.password, 'utf8') > 72) throw new BadRequestException('Senha excede 72 bytes.');
           if (dto.email !== undefined && dto.email !== user.email && await repo.findOne({ where: { email: dto.email } })) throw new ConflictException('E-mail ja cadastrado.');
           if (dto.password !== undefined) user.password = await bcrypt.hash(dto.password, 12);
-          if (dto.email !== undefined) user.email = dto.email;
+          if (dto.email !== undefined && dto.email !== user.email) {user.email = dto.email;user.emailVerifiedAt=null;}
           user.authVersion = (user.authVersion ?? 0) + 1;
         }
         for (const key of ['name', 'theme', 'dailyGoalPages', 'clubNotificationsEnabled', 'readingRemindersEnabled', 'timeZone'] as const) {
