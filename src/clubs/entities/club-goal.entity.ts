@@ -34,6 +34,15 @@ export class ClubGoal {
   @Column({ type: 'varchar' })
   deadline: string;
 
+  @Column({ name:'goal_type',type:'varchar',length:16,nullable:true })
+  goalType: string|null;
+
+  @Column({ name:'goal_amount',type:'int',nullable:true })
+  amount: number|null;
+
+  @Column({ name:'start_date',type:'varchar',length:10,nullable:true })
+  startDate: string|null;
+
   @Column({ type: 'simple-array', nullable: true })
   completedUserIds: number[]; // Lista dos IDs dos membros que já cumpriram a meta
 

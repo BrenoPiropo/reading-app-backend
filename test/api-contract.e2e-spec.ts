@@ -8,6 +8,7 @@ import {
   validatorSchema,
 } from '../src/docs/api-contract';
 import { CreateClubDto } from '../src/clubs/dto/create-club.dto';
+import { CreateMeetingDto } from '../src/clubs/dto/create-meeting.dto';
 import { UpdateBookDto } from '../src/books/dto/update-book.dto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -71,6 +72,18 @@ describe('FS48 OpenAPI contract generated from the actual controllers', () => {
       properties: { token: { writeOnly: true } },
     });
     expect(schemas?.ClubDetail).toBeDefined();
+    expect(paths['/api/clubs/{clubId}/cover'].post?.security).toEqual([{ bearer: [] }]);
+    expect(paths['/api/clubs/{clubId}/cover'].get?.responses['200']).toMatchObject({content:{'image/jpeg':{schema:{type:'string',format:'binary'}}}});
+    expect(paths['/api/clubs/{clubId}/members/{memberId}/promote'].post?.security).toEqual([{ bearer: [] }]);
+    expect(validatorSchema(CreateMeetingDto).required).toEqual([]);
+    expect(paths['/api/gamification/reading-ranking'].get?.security).toEqual([{bearer:[]}]);
+    expect(paths['/api/gamification/reading-ranking/participation'].patch?.security).toEqual([{bearer:[]}]);
+    expect(schemas?.GlobalReadingRanking).toBeDefined();
+    expect(paths['/api/users/me/avatar'].post?.requestBody).toMatchObject({content:{'multipart/form-data':{schema:{properties:{file:{format:'binary'}}}}}});
+    expect(paths['/api/users/{id}/profile'].get?.security).toEqual([{bearer:[]}]);
+    expect(paths['/api/users/{id}/profile/books'].get?.security).toEqual([{bearer:[]}]);
+    expect(paths['/api/users/{id}/avatar'].get?.responses['200']).toMatchObject({content:{'image/jpeg':{schema:{format:'binary'}}}});
+    expect(schemas?.ClubSummary).toMatchObject({properties:{isMember:{type:'boolean'}}});
     const serialized = JSON.stringify(doc, null, 2) + '\n';
     for (const match of serialized.matchAll(
       /"#\/components\/schemas\/([^"]+)"/g,

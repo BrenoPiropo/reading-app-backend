@@ -19,7 +19,8 @@ import { ClubMessage } from './entities/club-message.entity';
 import { ClubBookStatus, ClubBook } from './entities/club-book.entity';
 import { ClubReadingProgress } from './entities/club-reading-progress.entity';
 import { isCivilDate } from '../books/reading-metrics';
-import { DEFAULT_ZONE, meetingInstant } from '../notifications/time-policy';
+import { meetingDraft } from './meeting-draft';
+import { decodeClubCover } from './club-cover';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateClubBookDto } from './dto/create-club-book.dto';
 import { UpdateClubDto } from './dto/update-club.dto';
@@ -91,14 +92,11 @@ export class ClubsService {
         where: { clubId, role: ClubRole.LEADER },
       });
       const target = await repo.findOne({ where: { id: targetId, clubId } });
-      if (leaders.length !== 1)
-        throw new ConflictException(
-          'Lideranca inconsistente; contate o suporte.',
-        );
+      const caller=leaders.find(m=>m.userId===userId);
+      if(!caller)throw new ForbiddenException('Apenas o lider pode realizar esta acao.');
       if (
         !target ||
-        target.userId === userId ||
-        target.role !== ClubRole.MEMBER
+        target.userId === userId
       )
         throw new BadRequestException('Selecione outro membro do clube.');
       const targetUser = await manager
@@ -108,17 +106,29 @@ export class ClubsService {
           lock: { mode: 'pessimistic_write' },
         });
       if (!targetUser) throw new ConflictException('Membro indisponivel.');
-      const promoted = await repo.update(
+      const promoted = target.role===ClubRole.LEADER?{affected:1}:await repo.update(
         { id: target.id, clubId, role: ClubRole.MEMBER },
         { role: ClubRole.LEADER },
       );
       const demoted = await repo.update(
-        { id: leaders[0].id, clubId, role: ClubRole.LEADER },
+        { id: caller.id, clubId, role: ClubRole.LEADER },
         { role: ClubRole.MEMBER },
       );
       if (promoted.affected !== 1 || demoted.affected !== 1)
         throw new ConflictException('Lideranca mudou.');
       return { transferred: true };
+    });
+  }
+  async promoteMember(clubId:string,userId:number,targetId:string){
+    return this.clubs.manager.transaction(async manager=>{
+      await this.lockedLeader(manager,clubId,userId);
+      const repo=manager.getRepository(ClubMember);
+      const target=await repo.findOne({where:{id:targetId,clubId}});
+      if(!target)throw new NotFoundException('Membro nao encontrado.');
+      if(target.role===ClubRole.LEADER)return {promoted:true};
+      const result=await repo.update({id:targetId,clubId,role:ClubRole.MEMBER},{role:ClubRole.LEADER});
+      if(result.affected!==1)throw new ConflictException('Lideranca mudou.');
+      return {promoted:true};
     });
   }
   private async addMember(
@@ -134,17 +144,17 @@ export class ClubsService {
     );
   }
 
-  async listPage(userId: number | null, limit?: string, cursor?: string) {
-    return clubDirectory(this.clubs, this.members, userId, limit, cursor);
+  async listPage(userId: number | null, limit?: string, cursor?: string, viewerId: number | null = userId) {
+    return clubDirectory(this.clubs, this.members, userId, limit, cursor, viewerId);
   }
 
-  async findPublic() {
+  async findPublic(viewerId?:number) {
     const clubs = await this.clubs.find({
       where: { visibility: ClubVisibility.PUBLIC },
       relations: ['members'],
       order: { createdAt: 'DESC' },
     });
-    return clubs.map(publicClubView);
+    return clubs.map(club=>publicClubView(club,viewerId));
   }
 
   async findForUser(userId: number) {
@@ -208,7 +218,10 @@ export class ClubsService {
       ] as const) {
         if (dto[key] !== undefined) club[key] = dto[key];
       }
-      if (dto.coverImage !== undefined) club.coverUrl = dto.coverImage;
+      if (dto.coverImage !== undefined){
+        club.coverUrl = dto.coverImage;
+        await manager.query('DELETE FROM club_covers WHERE club_id=?',[clubId]);
+      }
       if (dto.readingPeriod !== undefined)
         club.readingPeriod =
           dto.readingPeriod.toUpperCase() as Club['readingPeriod'];
@@ -217,13 +230,27 @@ export class ClubsService {
     return this.findOneForMember(clubId, userId);
   }
 
+  async uploadCover(clubId:string,userId:number,raw:string){
+    await this.assertLeader(clubId,userId);
+    const image=decodeClubCover(raw);
+    await this.clubs.manager.transaction(async manager=>{
+      const club=await this.lockedLeader(manager,clubId,userId);
+      await manager.query('INSERT INTO club_covers(club_id,image) VALUES (?,?) ON DUPLICATE KEY UPDATE image=VALUES(image)',[clubId,image]);
+      club.coverUrl=`/clubs/${clubId}/cover?v=${randomBytes(8).toString('hex')}`;
+      await manager.getRepository(Club).save(club);
+    });
+    return this.findOneForMember(clubId,userId);
+  }
+
+  async readCover(clubId:string,userId:number):Promise<Buffer>{
+    const [row]=await this.clubs.manager.query("SELECT f.image FROM club_covers f JOIN clubs c ON c.id=f.club_id LEFT JOIN club_members m ON m.club_id=c.id AND m.user_id=? WHERE f.club_id=? AND (c.visibility='PUBLIC' OR m.id IS NOT NULL) AND c.coverUrl LIKE '/clubs/%/cover?v=%'",[userId,clubId]);
+    if(!row?.image)throw new NotFoundException('Capa nao encontrada.');
+    return row.image;
+  }
+
   async manageInvite(clubId: string, userId: number, rotate: boolean) {
     await this.clubs.manager.transaction(async (manager) => {
       const club = await this.lockedLeader(manager, clubId, userId);
-      if (club.visibility !== ClubVisibility.PRIVATE)
-        throw new BadRequestException(
-          'Apenas clubes privados possuem convites.',
-        );
       club.inviteCode = null;
       club.inviteExpiresAt = null;
       if (rotate) this.issueInvite(club);
@@ -283,7 +310,9 @@ export class ClubsService {
       this.messages
         .createQueryBuilder('m')
         .leftJoinAndSelect('m.user', 'user')
-        .where('m.clubId=:clubId', { clubId }),
+        .where('m.clubId=:clubId', { clubId })
+        .andWhere('m.moderation_hidden=0 AND user.social_suspended=0')
+        .andWhere('NOT EXISTS (SELECT 1 FROM reader_blocks b WHERE (b.blocker_id=:viewer AND b.blocked_id=m.user_id) OR (b.blocked_id=:viewer AND b.blocker_id=m.user_id))',{viewer:userId}),
       'm',
       'createdAt',
       pageLimit(limit),
@@ -295,12 +324,11 @@ export class ClubsService {
   async getMessages(clubId: string, userId: number) {
     await this.assertMember(clubId, userId);
     return (
-      await this.messages.find({
-        where: { clubId },
-        relations: ['user'],
-        order: { createdAt: 'DESC', id: 'DESC' },
-        take: 200,
-      })
+      await this.messages.createQueryBuilder('m').leftJoinAndSelect('m.user','user')
+        .where('m.clubId=:clubId',{clubId})
+        .andWhere('m.moderation_hidden=0 AND user.social_suspended=0')
+        .andWhere('NOT EXISTS (SELECT 1 FROM reader_blocks b WHERE (b.blocker_id=:viewer AND b.blocked_id=m.user_id) OR (b.blocked_id=:viewer AND b.blocker_id=m.user_id))',{viewer:userId})
+        .orderBy('m.createdAt','DESC').addOrderBy('m.id','DESC').take(200).getMany()
     )
       .reverse()
       .map(messageView);
@@ -308,6 +336,8 @@ export class ClubsService {
 
   async createMessage(clubId: string, userId: number, content: string) {
     await this.assertMember(clubId, userId);
+    const [sender]=await this.clubs.manager.query('SELECT social_suspended FROM users WHERE id=?',[userId]);
+    if(!sender||Number(sender.social_suspended)===1)throw new ForbiddenException('Mensagens indisponiveis para esta conta.');
     const text = typeof content === 'string' ? content.trim() : '';
     if (!text || text.length > 2000)
       throw new BadRequestException('Mensagem invalida.');
@@ -375,7 +405,7 @@ export class ClubsService {
       const club = await manager
         .getRepository(Club)
         .findOne({
-          where: { inviteCode: code, visibility: ClubVisibility.PRIVATE },
+          where: { inviteCode: code },
           lock: { mode: 'pessimistic_write' },
         });
       if (
@@ -519,8 +549,7 @@ export class ClubsService {
 
   async createMeeting(clubId: string, dto: CreateMeetingDto, userId: number) {
     await this.assertLeader(clubId, userId);
-    const zone = dto.timeZone ?? DEFAULT_ZONE;
-    meetingInstant(dto.date, dto.time, zone);
+    const draft=meetingDraft(dto);
     return this.clubs.manager.transaction(async (manager) => {
       await this.lockedLeader(manager, clubId, userId);
       const book = await manager
@@ -531,11 +560,11 @@ export class ClubsService {
           repo.create({
             clubId,
             clubBookId: book?.id,
-            title: dto.title,
-            meetingUrl: dto.meetingUrl,
-            scheduledDate: dto.date,
-            scheduledTime: dto.time,
-            timeZone: zone,
+            title: draft.title,
+            meetingUrl: draft.meetingUrl,
+            scheduledDate: draft.date,
+            scheduledTime: draft.time,
+            timeZone: draft.zone,
           }),
         );
       await this.notifications.notifyClub(
@@ -546,12 +575,12 @@ export class ClubsService {
         meeting.id,
         manager,
       );
-      await this.notifications.scheduleMeetingReminder(
+      if(draft.reminder)await this.notifications.scheduleMeetingReminder(
         clubId,
         meeting.id,
-        dto.date,
-        dto.time,
-        zone,
+        draft.date,
+        draft.time,
+        draft.zone,
         manager,
       );
       return meetingView(meeting);
@@ -576,17 +605,16 @@ export class ClubsService {
       const book = await manager
         .getRepository(ClubBook)
         .findOne({ where: { clubId, status: ClubBookStatus.CURRENT } });
-      if (!book)
-        throw new BadRequestException(
-          'Defina o livro atual antes de criar metas.',
-        );
       const repo = manager.getRepository(ClubGoal),
         goal = await repo.save(
           repo.create({
             clubId,
-            clubBookId: book.id,
+            clubBookId: book?.id,
             description,
             deadline: dto.endDate,
+            goalType: dto.type,
+            amount: dto.amount,
+            startDate: dto.startDate,
             completedUserIds: [],
           }),
         );

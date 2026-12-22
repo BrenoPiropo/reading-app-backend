@@ -77,13 +77,13 @@ async function main() {
   while (apiPort === dbPort) apiPort = await port();
   dbProcess = start(bin, [...common, '--port=' + dbPort, '--bind-address=127.0.0.1', '--mysqlx=0', '--log-bin-trust-function-creators=1', '--skip-name-resolve', '--secure-file-priv=NULL', '--init-file=' + initFile, '--log-error=' + path.join(root, 'mysql.log'), '--pid-file=' + path.join(root, 'mysql.pid')], { cwd: root }, path.join(root, 'mysql-output.log'));
   await retry(async () => {
-    const conn = await mysql.createConnection({ host: '127.0.0.1', port: dbPort, database: db, user, password, connectTimeout: 2000 });
+    const conn = await mysql.createConnection({ allowPublicKeyRetrieval:true, host: '127.0.0.1', port: dbPort, database: db, user, password, connectTimeout: 2000 });
     try { const [rows] = await conn.query('SELECT DATABASE() AS name, VERSION() AS version'); assert.equal(rows[0].name, db); console.log('MySQL ready: ' + rows[0].version); } finally { await conn.end(); }
   }, () => check(dbProcess, 'MySQL'));
   fs.unlinkSync(initFile);
   const jwtSecret = randomBytes(32).toString('hex');
   apiProcess = start(process.execPath, [path.join(clean, 'dist/main.js')], { cwd: clean, env: {
-    ...process.env, NODE_ENV:'production', APP_ENV:'development', SOCIAL_ENABLED:'true', TZ:'America/Sao_Paulo', NOTIFICATIONS_WORKER_ENABLED:'false', DB_HOST:'127.0.0.1', DB_PORT:String(dbPort), DB_NAME:db, DB_USER:user, DB_PASSWORD:password, JWT_SECRET:jwtSecret, CORS_ORIGINS:'http://localhost:' + apiPort, PORT:String(apiPort),
+    ...process.env, NODE_ENV:'production', APP_ENV:'development', SOCIAL_ENABLED:'true', COMMUNITY_ENABLED:'true', TZ:'America/Sao_Paulo', NOTIFICATIONS_WORKER_ENABLED:'false', DB_HOST:'127.0.0.1', DB_PORT:String(dbPort), DB_NAME:db, DB_USER:user, DB_PASSWORD:password, JWT_SECRET:jwtSecret, CORS_ORIGINS:'http://localhost:' + apiPort, PORT:String(apiPort),
   } }, path.join(root, 'backend.log'));
   const base = 'http://127.0.0.1:' + apiPort + '/api';
   await retry(async () => {
@@ -99,8 +99,14 @@ async function main() {
     assert.equal(response.status, status, method + ' ' + route + ' returned ' + response.status + (response.status >= 500 ? ': ' + text : ''));
     return text ? JSON.parse(text) : undefined;
   }
-  const conn = await mysql.createConnection({host:'127.0.0.1',port:dbPort,database:db,user,password});
+  const conn = await mysql.createConnection({allowPublicKeyRetrieval:true,host:'127.0.0.1',port:dbPort,database:db,user,password});
   try {
+    if(process.env.READING_GOALS_REGRESSION==='true'){
+      await require('./reading-goals-contract.cjs').verifyReadingGoals(authRequest);
+      const [[row]]=await conn.query('SELECT COUNT(*) total FROM migrations');
+      assert.equal(Number(row.total),fs.readdirSync(path.join(clean,'dist/database/migrations')).filter(f=>f.endsWith('.js')).length);
+      return;
+    }
     if(process.env.MVP_FINAL_REGRESSION==='true'){
       const pwd='SyntheticMvpQA123!';
       const make=async(name)=>{const account=await authRequest('/auth/register',201,'POST',{name,email:randomUUID()+'@example.test',password:pwd});const book=await authRequest('/books',201,'POST',{title:'Civil date QA',author:'Tester',totalPages:120},account.access_token);return {account,book};};
@@ -134,8 +140,8 @@ async function main() {
     const result=await require(path.resolve(__dirname,'fs45-load.cjs')).runLoad({conn,base,sign:payload=>jwt.sign(payload,{expiresIn:'10m'})});
     fs.writeFileSync(path.resolve(__dirname,'../docs/FS45-local-measurement.json'),JSON.stringify(result,null,2));
     for(const [route,stats] of Object.entries(result.routes)){assert.ok(stats.p95Ms<=500,route+' p95 exceeded 500 ms');assert.ok(stats.errorRate<0.01,route+' errors exceeded target');}
-    const [migrations]=await conn.query('SELECT COUNT(*) total FROM migrations');assert.equal(Number(migrations[0].total),17);
-    console.log('17 migrations applied.');
+    const [migrations]=await conn.query('SELECT COUNT(*) total FROM migrations');assert.equal(Number(migrations[0].total),fs.readdirSync(path.join(clean,'dist/database/migrations')).filter(f=>f.endsWith('.js')).length);
+    console.log(`${migrations[0].total} migrations applied.`);
   } finally { await conn.end(); }
 
 }
@@ -146,7 +152,7 @@ main().catch(error => {
   await kill(apiProcess);
   if (dbProcess && dbProcess.exitCode === null) {
     try {
-      const conn = await mysql.createConnection({ host: '127.0.0.1', port: dbPort, user: 'root', password: rootPassword, connectTimeout: 2000 });
+      const conn = await mysql.createConnection({ allowPublicKeyRetrieval:true, host: '127.0.0.1', port: dbPort, user: 'root', password: rootPassword, connectTimeout: 2000 });
       try { await conn.query('SHUTDOWN'); } finally { await conn.end().catch(() => {}); }
       await Promise.race([new Promise(resolve => dbProcess.once('close', resolve)), delay(3000)]);
     } catch { /* The instance is disposable and was created by this script. */ }

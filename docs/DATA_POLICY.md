@@ -8,7 +8,8 @@
 - Fila offline: dados pendentes separados por conta/ambiente em SecureStore nativo; web mantém dados em memória, sem persistência equivalente. Cache de leitura inicial protegido, com expiração de sete dias. Excluir manualmente registros locais nao confirmados; desinstalacao/limpeza do app remove a fila e pode perder dados nao sincronizados. Nao usar dispositivos compartilhados para notas sensiveis.
 
 ## Escopo aprovado para o primeiro MVP
-- Feed, publicação pública, perfis/ranking públicos e clubes (criação, ingresso, mensagens e reuniões) desligados na versão distribuível, até homologação de moderação. Revogação de visibilidade e transferência de liderança de clubes preexistentes preservadas. O aviso técnico no aplicativo não substitui política definitiva aprovada.
+- Feed e publicação comunitária pública desligados na versão distribuível. Ranking global opcional; perfil de leitura compartilhado por consentimento. Clubes somente após homologação da moderação e configuração explícita em ambos os ambientes. Revogação de visibilidade e transferência de liderança de clubes preexistentes preservadas. O aviso técnico no aplicativo não substitui política definitiva aprovada.
+- Denúncias registram autor, alvo, motivo e referência de mensagem quando existente; acesso restrito ao operador. Bloqueios ocultam o perfil, avatar, ranking e mensagens entre as contas, sem expulsar membros de clubes. A exclusão de conta remove vínculos de bloqueio e desvincula a identificação de denúncias; a retenção de conteúdo de denúncias deve ser aprovada pelo responsável. Não compartilhar logs da fila de denúncias.
 
 ## Direitos e controles tecnicos
 - GET /api/users/me/export, com Bearer, retorna perfil, livros, sessoes, insights, resenhas, participacoes, mensagens/progresso proprios, eventos XP e missoes. Nao retorna hashes, tokens, credenciais, chaves de instalacao, dados de outros usuarios nem conteudo de outros membros.

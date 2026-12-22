@@ -16,7 +16,8 @@ export function validateEnvironment(config: Record<string, unknown>) {
     if (config.DB_NAME !== 'readingapp_' + stage) throw new Error('Banco incompatível com APP_ENV.');
     const origins = String(config.CORS_ORIGINS ?? '').split(',').map(x => x.trim());
     if (!origins.length || origins.some(x => !/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(x))) throw new Error('Release exige origens HTTPS.');
-    if (config.SOCIAL_ENABLED === 'true') throw new Error('Social público não homologado.');
+    if (config.SOCIAL_ENABLED === 'true' && config.CLUBS_MODERATION_READY !== 'true') throw new Error('Clubes não homologados.');
+    if (config.COMMUNITY_ENABLED === 'true') throw new Error('Feed público desativado.');
   }
   if (env === 'production') {
     const required = ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'CORS_ORIGINS'];

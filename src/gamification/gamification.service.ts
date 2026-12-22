@@ -1,6 +1,8 @@
-import { Injectable, Logger, NotFoundException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { calculateXp } from './xp-policy';
+import { readGlobalRanking } from './reading-ranking';
+import {rankingDaily} from './ranking-policy';
 const RANKS=[{tier:'bronze',label:'Bronze',minXp:0,maxXp:499},{tier:'prata',label:'Prata',minXp:500,maxXp:999},{tier:'ouro',label:'Ouro',minXp:1000,maxXp:1999},{tier:'platina',label:'Platina',minXp:2000,maxXp:3499},{tier:'diamante',label:'Diamante',minXp:3500,maxXp:5999},{tier:'mestre',label:'Mestre',minXp:6000,maxXp:null}];
 interface MissionRow {code:string;title:string;description:string;icon:string;metric:string;target:number;reward:number;displayOrder:number}
 const EMPTY={totalBooks:0,booksFinished:0,totalPagesRead:0,uniquePagesRead:0,totalPosition:0};
@@ -22,6 +24,9 @@ export class GamificationService implements OnModuleInit,OnModuleDestroy {
       const reviews=await m.query('SELECT r.book_id bookId FROM reviews r JOIN books b ON b.id=r.book_id WHERE b.users_Id=?',[userId]);
       const insights=await m.query('SELECT i.book_id bookId,i.content FROM insights i JOIN books b ON b.id=i.book_id WHERE b.users_Id=?',[userId]);
       const {events,stats,metrics}=calculateXp(books,sessions,reviews,insights);
+      const daily=rankingDaily(books,sessions);
+      await m.query('DELETE FROM ranking_daily WHERE user_id=?',[userId]);
+      for(let i=0;i<daily.length;i+=250){const batch=daily.slice(i,i+250);await m.query('INSERT INTO ranking_daily(user_id,day,pages) VALUES '+batch.map(()=>'(?,?,?)').join(','),batch.flatMap(d=>[userId,d.day,d.pages]));}
       const definitions=await this.definitions(m);
       const missions=definitions.map(d=>{const progress=Math.min(Number(d.target),metrics[d.metric]||0);const completed=progress>=Number(d.target);if(completed)events.push({key:'mission:'+userId+':'+d.code,type:'MISSION_COMPLETED',amount:Number(d.reward),metadata:{missionCode:d.code}});return [userId,d.code,progress,d.target,completed?new Date():null];});
       // Bulk upserts retain stable event IDs; delete derived rewards no longer earned.
@@ -52,4 +57,11 @@ export class GamificationService implements OnModuleInit,OnModuleDestroy {
     const totalXp=Number(user.totalXp||0),rank=[...RANKS].reverse().find(item=>totalXp>=item.minXp)||RANKS[0];return {user:{id:user.id,name:user.name},gamification:{totalXp,rank}};
   }
   async leaderboard(limit=20){const rows=await this.db.query('SELECT u.id,u.name,COALESCE(g.total_xp,0) totalXp FROM users u LEFT JOIN gamification_profiles g ON g.user_id=u.id AND g.reconciled_at IS NOT NULL WHERE u.public_profile=1 ORDER BY totalXp DESC,u.id ASC LIMIT ?',[Math.min(100,Math.max(1,Math.trunc(limit)))]);return rows.map((row:{id:number;name:string;totalXp:number})=>({id:row.id,name:row.name,totalXp:Number(row.totalXp)}));}
+  async readingRanking(userId:number,limit?:string,period?:string){return readGlobalRanking(this.db,userId,limit,period);}
+  async setRankingParticipation(userId:number,participating:boolean){
+    if(participating)await this.synchronize(userId);
+    const result=await this.db.query('UPDATE users SET reading_ranking_enabled=? WHERE id=?'+(participating?' AND social_suspended=0':''),[participating?1:0,userId]);
+    if(participating&&result.affectedRows===0)throw new ForbiddenException('Ranking indisponivel para esta conta.');
+    return {participating};
+  }
 }

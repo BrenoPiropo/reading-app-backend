@@ -19,6 +19,7 @@ import { NotificationsController } from '../notifications/notifications.controll
 import { ReviewsController } from '../reviews/reviews.controller';
 import { SessionsController } from '../sessions/sessions.controller';
 import { UsersController } from '../users/users.controller';
+import { ReadingGoalsDto } from '../users/dto/reading-goals.dto';
 
 export const apiControllers = [
   AppController,
@@ -53,7 +54,7 @@ const obj = (
 ): SchemaObject => ({ type: 'object', properties, required });
 const page = (item: string): SchemaObject =>
   obj({ items: arr(ref(item)), nextCursor: nullableStr });
-const identity = obj({ id: int, name: str });
+const identity = obj({ id: int, name: str,avatarUrl:nullableStr },['id','name']);
 const responseSchemas: Record<string, SchemaObject> = {
   Error: obj({ statusCode: int, message: { oneOf: [str, arr(str)] } }, [
     'statusCode',
@@ -74,6 +75,13 @@ const responseSchemas: Record<string, SchemaObject> = {
     uniquePagesRead: int,
     unreadPages: int,
   }),
+  ReadingGoalSummary: obj({
+    today:str,timeZone:str,goals:arr(obj({period:{type:'string',enum:['daily','weekly','monthly']},start:str,end:str,target:nullableInt,pagesRead:int,remaining:nullableInt,completed:bool})),
+  }),
+  ReaderProfile:obj({id:int,name:str,bio:nullableStr,avatarUrl:nullableStr,publicProfile:bool,goals:{type:'array',nullable:true,items:obj({period:str,start:str,end:str,target:nullableInt,pagesRead:int,remaining:nullableInt,completed:bool})},totalXp:nullableInt,currentStreak:nullableInt,longestStreak:nullableInt}),
+  ReaderBook:obj({id:int,title:str,author:str,coverUrl:nullableStr,status:str,isbn:nullableStr,editionKey:nullableStr}),
+  ReaderBookPage:page('ReaderBook'),
+  PrivateUser:obj({id:int,name:str,email:str,bio:nullableStr,avatarUrl:nullableStr,readingProfilePublic:bool,emailVerified:bool,publicProfile:bool,readingRankingEnabled:bool,theme:str,dailyGoalPages:int,weeklyGoalPages:nullableInt,monthlyGoalPages:nullableInt,clubNotificationsEnabled:bool,readingRemindersEnabled:bool,timeZone:str,createdAt:str,books:arr(ref('Book'))},['id','name','email','bio','avatarUrl','readingProfilePublic']),
   Book: obj(
     {
       id: int,
@@ -135,6 +143,7 @@ const responseSchemas: Record<string, SchemaObject> = {
     visibility: { type: 'string', enum: ['PUBLIC', 'PRIVATE'] },
     readingPeriod: str,
     memberCount: int,
+    isMember:bool,
     avatarUrl: nullableStr,
     coverUrl: nullableStr,
   }),
@@ -160,7 +169,9 @@ const responseSchemas: Record<string, SchemaObject> = {
     },
     ['id', 'clubId', 'userId', 'content', 'createdAt'],
   ),
-  ClubRank: obj({ userId: int, name: str, currentPage: int, percentage: num }),
+  ClubRank: obj({ userId: int, name: str, currentPage: int, percentage: num,avatarUrl:nullableStr },['userId','name','currentPage','percentage']),
+  GlobalReadingRank: obj({id:int,name:str,pages:int,position:int,avatarUrl:nullableStr},['id','name','pages','position']),
+  GlobalReadingRanking: obj({metric:{type:'string',enum:['unique_pages']},period:{type:'string',enum:['all_time','weekly','monthly']},rows:arr(ref('GlobalReadingRank')),me:obj({participating:bool,pages:int,position:nullableInt})}),
   ClubBook: obj({
     id: str,
     clubId: str,
@@ -177,9 +188,12 @@ const responseSchemas: Record<string, SchemaObject> = {
   ClubGoal: obj({
     id: str,
     clubId: str,
-    clubBookId: str,
+    clubBookId: nullableStr,
     description: str,
     deadline: str,
+    goalType: nullableStr,
+    amount: nullableInt,
+    startDate: nullableStr,
     completedUserIds: arr(int),
     createdAt: str,
   }),
@@ -240,6 +254,19 @@ const responseSchemas: Record<string, SchemaObject> = {
   },
 };
 const byOperation: Record<string, SchemaObject | ReferenceObject> = {
+  UsersController_readingGoals: ref('ReadingGoalSummary'),
+  UsersController_saveReadingGoals: ref('ReadingGoalSummary'),
+  UsersController_readerProfile: ref('ReaderProfile'),
+  UsersController_readerShelf: ref('ReaderBookPage'),
+  UsersController_setReadingProfileVisibility:obj({publicProfile:bool}),
+  UsersController_uploadAvatar:ref('PrivateUser'),
+  UsersController_saveProfileSettings:ref('PrivateUser'),
+  UsersController_blockedReaders:arr(identity),
+  UsersController_blockReader:obj({blocked:bool}),
+  UsersController_unblockReader:obj({blocked:bool}),
+  UsersController_reportReader:obj({accepted:bool}),
+  UsersController_findOne:ref('PrivateUser'),
+  UsersController_update:ref('PrivateUser'),
   AuthController_register: ref('AuthSession'),
   AuthController_login: ref('AuthSession'),
   AuthController_refresh: ref('AuthSession'),
@@ -269,6 +296,9 @@ const byOperation: Record<string, SchemaObject | ReferenceObject> = {
   ClubsController_create: ref('ClubDetail'),
   ClubsController_joinPublic: ref('ClubDetail'),
   ClubsController_find: ref('ClubDetail'),
+  ClubsController_update: ref('ClubDetail'),
+  ClubsController_uploadCover: ref('ClubDetail'),
+  ClubsController_promote: obj({promoted:bool}),
   ClubsController_join: ref('ClubMember'),
   ClubsController_addBook: ref('ClubBook'),
   ClubsController_messagesPage: ref('ClubMessagePage'),
@@ -276,11 +306,14 @@ const byOperation: Record<string, SchemaObject | ReferenceObject> = {
   ClubsController_message: ref('ClubMessage'),
   ClubsController_goal: ref('ClubGoal'),
   ClubsController_completeGoal: ref('ClubGoal'),
+  GamificationController_readingRanking: ref('GlobalReadingRanking'),
+  GamificationController_setRankingParticipation: obj({participating:bool}),
   FeedController_page: ref('FeedPage'),
 };
 /** Derive DTO properties from the runtime validator used by the actual ValidationPipe. */
 type DtoConstructor = new (...args: never[]) => object;
 export function validatorSchema(dto: DtoConstructor): SchemaObject {
+  if(dto===ReadingGoalsDto)return obj({daily:{type:'integer',minimum:1,maximum:500},weekly:{type:'integer',minimum:1,maximum:3500,nullable:true},monthly:{type:'integer',minimum:1,maximum:15500,nullable:true}});
   const metadata = getMetadataStorage().getTargetValidationMetadatas(
     dto,
     '',
@@ -344,6 +377,9 @@ export function validatorSchema(dto: DtoConstructor): SchemaObject {
     if (schema.enum?.every((v) => typeof v === 'number'))
       schema.type = 'number';
     if (/password|token|installationKey/i.test(field)) schema.writeOnly = true;
+    if(dto.name==='UpdateUserDto'&&field==='bio')schema.nullable=true;
+    if(dto.name==='UpdateUserDto'&&field==='avatarUrl'){schema.nullable=true;schema.enum=[null];}
+    if(dto.name==='ProfileSettingsDto'&&field==='avatarBase64')schema.nullable=true;
     properties[field] = schema;
     if (!optional) required.push(field);
   }
@@ -413,6 +449,7 @@ export function enrichApiDocument(document: OpenAPIObject) {
           param.required = false;
           if (param.name === 'q') param.schema = {type:'string',maxLength:120};
           if (param.name === 'status' && path.endsWith('/books/page')) param.schema = {type:'string',enum:['to_read','reading','paused','finished']};
+          if (param.name === 'status' && path.endsWith('/profile/books')){param.required=true;param.schema={type:'string',enum:['to_read','reading','finished']};}
           if (param.name === 'limit')
             param.schema = {
               type: 'integer',
@@ -428,6 +465,9 @@ export function enrichApiDocument(document: OpenAPIObject) {
           description: 'Sucesso',
           content: { 'application/json': { schema } },
         };
+      if(success&&op.operationId==='ClubsController_cover')op.responses[success]={description:'Capa JPEG autenticada',content:{'image/jpeg':{schema:{type:'string',format:'binary'}}}};
+      if(success&&op.operationId==='UsersController_avatar')op.responses[success]={description:'Avatar JPEG autenticado',content:{'image/jpeg':{schema:{type:'string',format:'binary'}}}};
+      if(op.operationId==='UsersController_uploadAvatar')op.requestBody={required:true,content:{'multipart/form-data':{schema:obj({file:{type:'string',format:'binary',description:'JPEG de ate 300 KB'}})}}};
       for (const [code, description] of [
         ['400', 'Entrada inválida'],
         ['401', 'Credencial ausente, inválida ou expirada'],

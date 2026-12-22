@@ -19,6 +19,7 @@ export async function clubDirectory(
   userId: number | null,
   limit?: string,
   cursor?: string,
+  viewerId: number | null = userId,
 ) {
   const q = clubs.createQueryBuilder('c');
   if (userId === null)
@@ -44,11 +45,17 @@ export async function clubDirectory(
     .groupBy('m.clubId')
     .getRawMany<{ clubId: string; total: string | number }>();
   const counts = new Map(rows.map((row) => [row.clubId, Number(row.total)]));
+  const linked = viewerId === null ? [] : await members.createQueryBuilder('m')
+    .select('m.clubId','clubId').where('m.userId=:viewerId',{viewerId})
+    .andWhere('m.clubId IN (:...ids)',{ids:page.items.map(c=>c.id)})
+    .getRawMany<{clubId:string}>();
+  const membership = new Set(linked.map(row=>row.clubId));
   return {
     ...page,
     items: page.items.map((c) => ({
       ...publicClubView(c),
       memberCount: counts.get(c.id) ?? 0,
+      isMember: membership.has(c.id),
     })),
   };
 }
@@ -75,6 +82,7 @@ export function currentRanking(
       return {
         userId: Number(m.userId),
         name: m.user?.name ?? 'Leitor',
+        ...(m.user?.avatarUrl?{avatarUrl:m.user.avatarUrl}:{}),
         currentPage: pages,
         percentage:
           book.totalPages > 0

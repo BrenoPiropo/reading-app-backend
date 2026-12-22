@@ -2,7 +2,7 @@ import { ConflictException, HttpException, InternalServerErrorException, Injecta
 import { DataSource,EntityManager } from 'typeorm';
 import { createHash,randomUUID } from 'crypto';
 import { ExpoPushProvider,ExpoOutcome } from './expo-push.provider';
-import { DEFAULT_ZONE,inactivityEligible,localClock,meetingInstant } from './time-policy';
+import { DEFAULT_ZONE,dailyGoalReminderEligible,inactivityEligible,localClock,meetingInstant } from './time-policy';
 const MAX_ATTEMPTS=5,MAX_RECEIPTS=96;
 const hash=(key:string)=>createHash('sha256').update(key).digest('hex');
 const payloadOf=(data:any)=>typeof data==='string'?JSON.parse(data):data||{};
@@ -49,15 +49,18 @@ export class NotificationsService implements OnModuleInit,OnModuleDestroy {
     for(const user of users)await this.enqueue(Number(user.userId),'CLUB_MEETING_REMINDER','Reuniao em 5 minutos','Confira o aplicativo.',at,'meeting-reminder:'+meetingId+':'+user.userId,{clubId,meetingId,meetingAt:meeting.toISOString()},db);
   }
   private async lastRead(userId:number,localDate:string){const [row]=await this.db.query("SELECT DATE_FORMAT(MAX(s.readAt),'%Y-%m-%d') lastRead FROM reading_sessions s JOIN books b ON b.id=s.book_id WHERE b.users_Id=? AND s.readAt<=?",[userId,localDate]);return row?.lastRead||null;}
+  private async pagesToday(userId:number,day:string){const [row]=await this.db.query('SELECT COALESCE(SUM(CASE WHEN s.start_page>=0 THEN GREATEST(0,LEAST(b.total_pages,s.end_page)-GREATEST(1,s.start_page)+1) ELSE 0 END),0) pages FROM reading_sessions s JOIN books b ON b.id=s.book_id WHERE b.users_Id=? AND s.readAt=?',[userId,day]);return Number(row?.pages??0);}
   async enqueueInactive(now=new Date()){
     const users=await this.db.query('SELECT u.id,u.time_zone zone,u.created_at created FROM users u WHERE u.reading_reminders_enabled=1 AND EXISTS(SELECT 1 FROM push_tokens t WHERE t.user_id=u.id AND t.is_active=1 AND t.auth_version=u.auth_version AND t.expires_at>UTC_TIMESTAMP() AND (t.auth_session_id IS NULL OR EXISTS(SELECT 1 FROM auth_sessions s WHERE s.id=t.auth_session_id AND s.user_id=t.user_id AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP())))');
-    for(const u of users){const local=localClock(now,u.zone);if(inactivityEligible(now,u.zone,new Date(u.created),await this.lastRead(u.id,local.date)))await this.enqueue(u.id,'READING_INACTIVITY','Sua leitura espera','Confira sua estante.',now,'inactivity:'+u.id+':'+local.date,{localDate:local.date});}
+    for(const u of users){const local=localClock(now,u.zone);if(inactivityEligible(now,u.zone,new Date(u.created),await this.lastRead(u.id,local.date))){await this.enqueue(u.id,'READING_INACTIVITY','Sua leitura espera','Confira sua estante.',now,'reading-reminder:'+u.id+':'+local.date,{localDate:local.date});continue;}
+      if(local.time>='18:00'&&local.time<'20:00'){const [goal]=await this.db.query('SELECT daily_goal_pages target FROM users WHERE id=?',[u.id]);if(dailyGoalReminderEligible(now,u.zone,Number(goal?.target),await this.pagesToday(u.id,local.date)))await this.enqueue(u.id,'READING_GOAL','Sua meta de hoje','Ainda da tempo de registrar uma leitura.',now,'reading-reminder:'+u.id+':'+local.date,{localDate:local.date});}}
   }
   private async eligible(job:any,now=new Date()){
     const [u]=await this.db.query('SELECT club_notifications_enabled club,reading_reminders_enabled reading,time_zone zone,created_at created FROM users WHERE id=?',[job.userId]);
     if(!u)return false;
     const data=payloadOf(job.payload);
     if(job.type==='READING_INACTIVITY'){const clock=localClock(now,u.zone);return !!u.reading&&data.localDate===clock.date&&inactivityEligible(now,u.zone,new Date(u.created),await this.lastRead(job.userId,clock.date));}
+    if(job.type==='READING_GOAL'){const clock=localClock(now,u.zone);const [goal]=await this.db.query('SELECT daily_goal_pages target FROM users WHERE id=?',[job.userId]);return !!u.reading&&data.localDate===clock.date&&dailyGoalReminderEligible(now,u.zone,Number(goal?.target),await this.pagesToday(job.userId,clock.date));}
     if(!u.club||!data.clubId)return false;
     const [member]=await this.db.query('SELECT id FROM club_members WHERE user_id=? AND club_id=?',[job.userId,data.clubId]);
     if(!member)return false;

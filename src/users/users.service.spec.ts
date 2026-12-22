@@ -15,7 +15,7 @@ describe('UsersService', () => {
     password: 'hashedpassword',
     createdAt: new Date(),
     books: [],
-    theme: 'dark', publicProfile: false,
+    theme: 'dark', publicProfile: false, readingRankingEnabled: false,
     dailyGoalPages: 20,
     clubNotificationsEnabled: true,
     readingRemindersEnabled: true,
