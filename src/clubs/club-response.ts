@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { Club, ClubVisibility } from './entities/club.entity';
+import { Club } from './entities/club.entity';
 import { ClubMember, ClubRole } from './entities/club-member.entity';
 import { ClubMeeting } from './entities/club-meeting.entity';
 import { ClubGoal } from './entities/club-goal.entity';
