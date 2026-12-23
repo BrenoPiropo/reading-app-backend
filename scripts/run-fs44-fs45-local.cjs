@@ -83,7 +83,7 @@ async function main() {
   fs.unlinkSync(initFile);
   const jwtSecret = randomBytes(32).toString('hex');
   apiProcess = start(process.execPath, [path.join(clean, 'dist/main.js')], { cwd: clean, env: {
-    ...process.env, NODE_ENV:'production', APP_ENV:'development', SOCIAL_ENABLED:'true', COMMUNITY_ENABLED:'true', TZ:'America/Sao_Paulo', NOTIFICATIONS_WORKER_ENABLED:'false', DB_HOST:'127.0.0.1', DB_PORT:String(dbPort), DB_NAME:db, DB_USER:user, DB_PASSWORD:password, JWT_SECRET:jwtSecret, CORS_ORIGINS:'http://localhost:' + apiPort, PORT:String(apiPort),
+    ...process.env, NODE_ENV:'production', APP_ENV:'development', SOCIAL_ENABLED:'true', COMMUNITY_ENABLED:process.env.HL_LOAD==='true'?'false':'true', TZ:'America/Sao_Paulo', NOTIFICATIONS_WORKER_ENABLED:'false', OPERATIONS_MONITOR_ENABLED:'false', DB_TLS_CA:'', DB_HOST:'127.0.0.1', DB_PORT:String(dbPort), DB_NAME:db, DB_USER:user, DB_PASSWORD:password, JWT_SECRET:jwtSecret, CORS_ORIGINS:'http://localhost:' + apiPort, PORT:String(apiPort),
   } }, path.join(root, 'backend.log'));
   const base = 'http://127.0.0.1:' + apiPort + '/api';
   await retry(async () => {
@@ -135,10 +135,11 @@ async function main() {
       console.log('FS52 encrypted dump, authentication, isolated restore, six table counts verified.');
       return;
     }
-    await require(path.resolve(__dirname,'fs44-social-contract.cjs')).verifySocial(authRequest,conn);
+    const readingScope=process.env.HL_LOAD==='true';
+    if(!readingScope)await require(path.resolve(__dirname,'fs44-social-contract.cjs')).verifySocial(authRequest,conn);
     const {JwtService}=require(path.join(deps,'node_modules/@nestjs/jwt'));const jwt=new JwtService({secret:jwtSecret});
-    const result=await require(path.resolve(__dirname,'fs45-load.cjs')).runLoad({conn,base,sign:payload=>jwt.sign(payload,{expiresIn:'10m'})});
-    fs.writeFileSync(path.resolve(__dirname,'../docs/FS45-local-measurement.json'),JSON.stringify(result,null,2));
+    const result=await require(path.resolve(__dirname,'fs45-load.cjs')).runLoad({conn,base,readingScope,sign:payload=>jwt.sign(payload,{expiresIn:'10m'})});
+    fs.writeFileSync(path.resolve(__dirname,readingScope?'../docs/HL50-local-measurement.json':'../docs/FS45-local-measurement.json'),JSON.stringify(result,null,2));
     for(const [route,stats] of Object.entries(result.routes)){assert.ok(stats.p95Ms<=500,route+' p95 exceeded 500 ms');assert.ok(stats.errorRate<0.01,route+' errors exceeded target');}
     const [migrations]=await conn.query('SELECT COUNT(*) total FROM migrations');assert.equal(Number(migrations[0].total),fs.readdirSync(path.join(clean,'dist/database/migrations')).filter(f=>f.endsWith('.js')).length);
     console.log(`${migrations[0].total} migrations applied.`);

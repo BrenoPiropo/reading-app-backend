@@ -9,6 +9,8 @@ export function validateEnvironment(config: Record<string, unknown>) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('DB_PORT invalida.');
   const appPort = Number(config.PORT ?? 3000);
   if (!Number.isInteger(appPort) || appPort < 1 || appPort > 65535) throw new Error('PORT invalida.');
+  const rss=Number(config.OPERATIONS_RSS_LIMIT_MB??512);
+  if(!Number.isInteger(rss)||rss<64||rss>65536)throw new Error('OPERATIONS_RSS_LIMIT_MB invalido.');
   const stage = config.APP_ENV === undefined ? undefined : String(config.APP_ENV);
   if(!['0','1'].includes(String(config.TRUST_PROXY_HOPS??'0')))throw new Error('TRUST_PROXY_HOPS deve ser 0 ou 1.');
   if (stage && !['development', 'staging', 'production'].includes(stage)) throw new Error('APP_ENV inválido.');

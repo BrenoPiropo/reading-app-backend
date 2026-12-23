@@ -41,6 +41,9 @@ jobs:
       - run: npm run build
       - run: node --test scripts/test-backup-release.cjs
       - run: node --test scripts/test-preflight-release.cjs
+      - run: node --test scripts/test-hl47-probe.cjs
+      - run: node --test scripts/test-api-compatibility.cjs
+      - run: node scripts/api-compatibility.cjs
       - name: Smoke test do backend compilado (MySQL descartável)
         env:
           NODE_ENV: production

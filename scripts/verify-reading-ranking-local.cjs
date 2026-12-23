@@ -81,9 +81,10 @@ async function main() {
   }, () => check(dbProcess, 'MySQL'));
   fs.unlinkSync(initFile);
   const jwtSecret = randomBytes(32).toString('hex');
-  apiProcess = start(process.execPath, [path.join(clean, 'dist/main.js')], { cwd: clean, env: {
-    ...process.env, NODE_ENV:'production', APP_ENV:'development', SOCIAL_ENABLED:'true', COMMUNITY_ENABLED:'false', NOTIFICATIONS_WORKER_ENABLED:'false', DB_HOST:'127.0.0.1', DB_PORT:String(dbPort), DB_NAME:db, DB_USER:user, DB_PASSWORD:password, JWT_SECRET:jwtSecret, CORS_ORIGINS:'http://localhost:' + apiPort, PORT:String(apiPort),
-  } }, path.join(root, 'backend.log'));
+  const apiEnv={
+    ...process.env, NODE_ENV:'production', APP_ENV:'development', SOCIAL_ENABLED:'true', COMMUNITY_ENABLED:'false', NOTIFICATIONS_WORKER_ENABLED:'false', OPERATIONS_MONITOR_ENABLED:'false', DB_TLS_CA:'', DB_HOST:'127.0.0.1', DB_PORT:String(dbPort), DB_NAME:db, DB_USER:user, DB_PASSWORD:password, JWT_SECRET:jwtSecret, CORS_ORIGINS:'http://localhost:' + apiPort, PORT:String(apiPort),
+  };
+  apiProcess = start(process.execPath, [path.join(clean, 'dist/main.js')], { cwd: clean, env:apiEnv }, path.join(root, 'backend.log'));
   const base = 'http://127.0.0.1:' + apiPort + '/api';
   await retry(async () => {
     const response = await fetch(base + '/health', { signal: AbortSignal.timeout(2000) });
@@ -213,6 +214,7 @@ async function main() {
   await authRequest('/auth/login',429,'POST',{email:'nonexistent@example.test',password:passwordForQa});
   console.log('PASS: login throttling returns 429 after the configured limit.');
   // HL-19: encrypted backup and actual restore to a fresh schema on the disposable instance.
+  const restoreStart=Date.now();
   const admin=await mysql.createConnection({allowPublicKeyRetrieval:true,host:'127.0.0.1',port:dbPort,user,password});
   try{
     const backup=path.join(root,'hl19.enc'),exe=path.join(basedir,'bin');
@@ -230,6 +232,29 @@ async function main() {
     assert.deepEqual(restoredAvatar.image,image);
     console.log('PASS: encrypted dump authenticated and restored into fresh isolated schema; six table counts match.');
   }finally{await admin.end();}
+  // HL-47/52: isolate the restored service, measure outage detection and prove a real API read.
+  const {probe}=require('./hl47-probe.cjs');
+  assert.equal((await probe(base)).ok,true);
+  await kill(apiProcess);
+  assert.equal((await probe(base,{timeout:1000})).ok,false);
+  apiProcess=start(process.execPath,[path.join(clean,'dist/main.js')],{cwd:clean,env:{...apiEnv,DB_NAME:restore}},path.join(root,'restored-backend.log'));
+  await retry(async()=>assert.equal((await probe(base)).ok,true),()=>check(apiProcess,'restored backend'));
+  assert.equal((await authRequest('/auth/profile',200,'GET',undefined,A)).user.id,a.user.id);
+  assert.equal((await authRequest(profile,200,'GET',undefined,A)).bio,'Leitor atualizado');
+  await authRequest('/auth/profile',401,'GET',undefined,logged.access_token);
+  console.log('HL52 local recovery time (backup + restore + restart + authenticated reads): '+(Date.now()-restoreStart)+' ms');
+  // HL53: optional previous compiled commit, only against this disposable restored schema.
+  if(process.env.HL_ROLLBACK_DIST){
+    const previous=path.resolve(process.env.HL_ROLLBACK_DIST,'main.js');
+    assert.ok(fs.existsSync(previous),'previous build missing');
+    const started=Date.now();await kill(apiProcess);
+    apiProcess=start(process.execPath,[previous],{cwd:path.dirname(path.dirname(previous)),env:{...apiEnv,DB_NAME:restore}},path.join(root,'rollback-backend.log'));
+    await retry(async()=>assert.equal((await probe(base)).ok,true),()=>check(apiProcess,'rollback backend'));
+    assert.equal((await authRequest('/auth/profile',200,'GET',undefined,A)).user.id,a.user.id);
+    assert.equal((await authRequest(profile,200,'GET',undefined,A)).bio,'Leitor atualizado');
+    await authRequest('/auth/profile',401,'GET',undefined,logged.access_token);
+    console.log('HL53 previous artifact rollback accepted on restored schema: '+(Date.now()-started)+' ms');
+  }
 }
 main().catch(error => {
   console.error(error.message);

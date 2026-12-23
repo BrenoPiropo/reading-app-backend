@@ -2,6 +2,7 @@
 # Run explicitly from repository root with --env-file /secure/staging.env.
 services:
   api:
+    image: ${LETHE_API_IMAGE:-lethe-backend:staging-local}
     build:
       context: ..
     env_file: ${STAGING_ENV_FILE:?Absolute path to protected staging env file}

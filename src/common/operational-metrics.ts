@@ -1,5 +1,6 @@
 import {Logger} from '@nestjs/common';
 import {DataSource} from 'typeorm';
+import {performance} from 'node:perf_hooks';
 type Sample={at:number;duration:number;status:number};
 const samples:Sample[]=[];
 const windowMs=300000;
@@ -10,22 +11,36 @@ export function httpMetrics(now=Date.now()){
  const rows=samples.filter(s=>s.at>=now-windowMs),durations=rows.map(s=>s.duration).sort((a,b)=>a-b);
  return {windowSeconds:300,requests:rows.length,errors5xx:rows.filter(s=>s.status>=500).length,p95Ms:durations[Math.max(0,Math.ceil(durations.length*.95)-1)]??0};
 }
-export function alertsFor(metrics:ReturnType<typeof httpMetrics>,ready:boolean,backlog:number){
- return [...(!ready?['DB_UNAVAILABLE']:[]),...(metrics.requests>=10&&metrics.errors5xx/metrics.requests>=.05?['HTTP_5XX_RATE']:[]),...(metrics.requests>=10&&metrics.p95Ms>=1000?['HTTP_LATENCY']:[]),...(backlog>=100?['PUSH_BACKLOG']:[])];
+export type ResourceSample={rssMb:number;heapUsedMb:number;eventLoopUtilization:number;uptimeSeconds:number};
+let lastLoop=performance.eventLoopUtilization();
+export function resourceSample():ResourceSample{
+ const memory=process.memoryUsage(),current=performance.eventLoopUtilization();
+ const utilization=performance.eventLoopUtilization(current,lastLoop).utilization;lastLoop=current;
+ return {rssMb:Math.round(memory.rss/1048576),heapUsedMb:Math.round(memory.heapUsed/1048576),eventLoopUtilization:Number(utilization.toFixed(3)),uptimeSeconds:Math.floor(process.uptime())};
+}
+export function alertsFor(metrics:ReturnType<typeof httpMetrics>,ready:boolean,backlog:number,resources?:ResourceSample,rssLimit=512){
+ return [...(!ready?['DB_UNAVAILABLE']:[]),...(metrics.requests>=10&&metrics.errors5xx/metrics.requests>=.05?['HTTP_5XX_RATE']:[]),...(metrics.requests>=10&&metrics.p95Ms>=1000?['HTTP_LATENCY']:[]),...(backlog>=100?['PUSH_BACKLOG']:[]),...(resources&&resources.rssMb>=rssLimit?['PROCESS_MEMORY']:[]),...(resources&&resources.uptimeSeconds>=60&&resources.eventLoopUtilization>=.9?['EVENT_LOOP_BUSY']:[])];
 }
 const log=new Logger('OperationalMetrics');
 let previous='',lastSent=0;
+export function validAlertDestination(raw:string|undefined,secret:string|undefined){
+ try{const url=new URL(raw??'');return url.protocol==='https:'&&!url.username&&!url.password&&!url.hash&&!!secret&&secret.length>=32;}catch{return false;}
+}
+export async function withDeadline<T>(task:Promise<T>,ms:number):Promise<T>{
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ try{return await Promise.race([task,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Probe timeout')),ms);})]);}finally{if(timer)clearTimeout(timer);}
+}
 export async function monitorTick(db:DataSource){
  let ready=true,backlog=0;
- try{const [row]=await db.query("SELECT COUNT(*) total FROM notification_jobs WHERE status='pending' AND scheduled_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 5 MINUTE)");backlog=Number(row.total);}
+ try{const [row]=await withDeadline(db.query("SELECT COUNT(*) total FROM notification_jobs WHERE status='pending' AND scheduled_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 5 MINUTE)"),3000);backlog=Number(row.total);}
  catch{ready=false;}
- const metrics=httpMetrics(),alerts=alertsFor(metrics,ready,backlog),message={event:'operational_metrics',metrics,ready,backlog,alerts};
+ const metrics=httpMetrics(),resources=resourceSample(),alerts=alertsFor(metrics,ready,backlog,resources,Number(process.env.OPERATIONS_RSS_LIMIT_MB??512)),message={event:'operational_metrics',metrics,resources,ready,backlog,alerts};
  log.log(JSON.stringify(message));
  const url=process.env.OPERATIONS_WEBHOOK_URL,token=process.env.OPERATIONS_WEBHOOK_SECRET;
  if(!alerts.length){previous='';return;}
  const signature=alerts.join(',');
- if(!url||!token||!url.startsWith('https://')||(previous===signature&&Date.now()-lastSent<900000))return;
- try{const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(message),signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error();previous=signature;lastSent=Date.now();}
+ if(!url||!token||!validAlertDestination(url,token)||(previous===signature&&Date.now()-lastSent<900000))return;
+ try{const r=await fetch(url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(message),signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error();previous=signature;lastSent=Date.now();}
  catch{log.warn('Operational alert delivery failed');}
 }
 
