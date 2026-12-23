@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Header, Param, ParseIntPipe, Patch, Post, Query, Request, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import {FileInterceptor} from '@nestjs/platform-express';
+import {Throttle} from '@nestjs/throttler';
 import type {Response} from 'express';
 import {AVATAR_MAX_BYTES,AvatarFile} from './profile-avatar';
 import { AuthenticatedRequest } from '../common/authenticated-request';
@@ -27,6 +28,7 @@ export class UsersController {
   @Patch('me/reading-goals') saveReadingGoals(@Request() req:AuthenticatedRequest,@Body() dto:ReadingGoalsDto){return this.usersService.saveReadingGoals(req.user.id,dto);}
   @Header('Cache-Control','private, no-store')
   @Post('me/avatar')
+  @Throttle({default:{limit:10,ttl:60000}})
   @UseInterceptors(FileInterceptor('file',{limits:{fileSize:AVATAR_MAX_BYTES,files:1,fields:0,parts:2}}))
   uploadAvatar(@Request() req:AuthenticatedRequest,@UploadedFile() file:AvatarFile){return this.usersService.uploadAvatar(req.user.id,file);}
   @Header('Cache-Control','private, no-store')
@@ -65,6 +67,7 @@ export class UsersController {
   }
 
   @Delete(':id')
+  @Throttle({default:{limit:3,ttl:60000}})
   remove(@Request() req: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number,@Body() dto:DeleteUserDto) {
     this.assertSelf(req.user.id, id);
     return this.usersService.remove(id,dto.currentPassword);

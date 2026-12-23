@@ -1,6 +1,30 @@
-import {digest,newCredential,credentialValid,AccountSessions} from './account-sessions';
+import {digest,newCredential,credentialValid,AccountSessions,mailEndpoint} from './account-sessions';
 import {UnauthorizedException} from '@nestjs/common';
 describe('FS37/38 credentials',()=>{
+ it('requires HTTPS without embedded credentials or fragments for mail webhooks',()=>{
+  expect(mailEndpoint('https://mail.example.test/send')).toBe(true);
+  for(const value of [undefined,'http://mail.example.test','https://user:secret@mail.example.test','https://mail.example.test/#secret','invalid'])expect(mailEndpoint(value)).toBe(false);
+ });
+ it('invalidates only the failed delivery token and refuses webhook redirects',async()=>{
+  const previousUrl=process.env.ACCOUNT_MAIL_WEBHOOK_URL,previousSecret=process.env.ACCOUNT_MAIL_WEBHOOK_SECRET;
+  process.env.ACCOUNT_MAIL_WEBHOOK_URL='https://mail.example.test/send';process.env.ACCOUNT_MAIL_WEBHOOK_SECRET='x'.repeat(32);
+  const txQuery=jest.fn().mockResolvedValue([]),cleanup=jest.fn().mockResolvedValue([]);
+  const fetchMock=jest.spyOn(global,'fetch').mockResolvedValue({ok:false} as Response);
+  const log=jest.spyOn(console,'warn').mockImplementation(()=>{});
+  const service=new AccountSessions({transaction:(fn:any)=>fn({query:txQuery,getRepository:()=>({findOne:async()=>({id:1,email:'qa@example.test',authVersion:0})})}),query:cleanup} as any,{} as any);
+  try{
+   await service.request('qa@example.test','reset');
+   const options=fetchMock.mock.calls[0][1]!;
+   expect(options.redirect).toBe('error');
+   const sent=JSON.parse(String(options.body));
+   expect(cleanup).toHaveBeenCalledWith('DELETE FROM account_tokens WHERE hash=? AND purpose=?',[digest(sent.token),'reset']);
+   expect(log).toHaveBeenCalledWith('Account mail delivery failed');
+  }finally{
+   fetchMock.mockRestore();log.mockRestore();
+   if(previousUrl===undefined)delete process.env.ACCOUNT_MAIL_WEBHOOK_URL;else process.env.ACCOUNT_MAIL_WEBHOOK_URL=previousUrl;
+   if(previousSecret===undefined)delete process.env.ACCOUNT_MAIL_WEBHOOK_SECRET;else process.env.ACCOUNT_MAIL_WEBHOOK_SECRET=previousSecret;
+  }
+ });
  it('uses unpredictable fixed-size tokens and never stores plaintext as a digest',()=>{
   const a=newCredential(),b=newCredential();expect(a).not.toBe(b);expect(credentialValid(a)).toBe(true);expect(digest(a)).not.toBe(a);expect(digest(a)).toHaveLength(64);
   expect(credentialValid('x'.repeat(64))).toBe(false);expect(credentialValid('')).toBe(false);

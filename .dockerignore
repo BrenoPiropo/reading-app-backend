@@ -3,5 +3,16 @@ dist
 coverage
 .git
 .env
+.env.*
+secrets
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.enc
+*.partial
+*.sql
+recovery-evidence
 *.log
 README.md

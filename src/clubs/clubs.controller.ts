@@ -2,6 +2,7 @@ import { socialEnabled } from '../common/social-scope.guard';
 import { AuthenticatedRequest } from '../common/authenticated-request';
 import { Body, Controller, Delete, ParseUUIDPipe, Get, Header, Param, Patch, Post, Query, Headers, Request, UseGuards, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
 import { UploadClubCoverDto } from './dto/upload-club-cover.dto';
 import { ClubsService } from './clubs.service';
 import { CreateClubDto } from './dto/create-club.dto';
@@ -72,6 +73,7 @@ export class ClubsController {
 
   @UseGuards(ClubLeaderGuard)
   @Post(':clubId/cover')
+  @Throttle({default:{limit:10,ttl:60000}})
   uploadCover(@Request() req:AuthenticatedRequest,@Param('clubId',ParseUUIDPipe) clubId:string,@Body() dto:UploadClubCoverDto){return this.service.uploadCover(clubId,req.user.id,dto.imageBase64);}
 
   @Header('Cache-Control','private, no-store')

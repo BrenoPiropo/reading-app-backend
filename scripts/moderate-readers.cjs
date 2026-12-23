@@ -5,7 +5,8 @@ async function run(){
  const e=process.env;
  if(!['development','staging','production'].includes(e.APP_ENV)||!e.DB_HOST||!e.DB_NAME||!e.DB_USER||!e.DB_PASSWORD||!e.DB_PORT)throw Error('Explicit database configuration required.');
  if(e.APP_ENV!=='development'&&e.DB_NAME!=='readingapp_'+e.APP_ENV)throw Error('Database/stage mismatch.');
- const db=await mysql.createConnection({host:e.DB_HOST,port:Number(e.DB_PORT),database:e.DB_NAME,user:e.DB_USER,password:e.DB_PASSWORD, ...(e.DB_TLS_CA?{ssl:{ca:require('node:fs').readFileSync(e.DB_TLS_CA),rejectUnauthorized:true}}:{})});
+ if(!['localhost','127.0.0.1','::1'].includes(e.DB_HOST)&&!e.DB_TLS_CA)throw Error('Configure DB_TLS_CA for remote database');
+ const db=await mysql.createConnection({host:e.DB_HOST,port:Number(e.DB_PORT),database:e.DB_NAME,user:e.DB_USER,password:e.DB_PASSWORD, ...(e.DB_TLS_CA?{ssl:{ca:require('node:fs').readFileSync(e.DB_TLS_CA),rejectUnauthorized:true,verifyIdentity:true}}:{})});
  try{
   if(action==='list'){const [rows]=await db.execute("SELECT id,reporter_id,target_id,message_id,reason,details,created_at FROM reader_reports WHERE status='open' ORDER BY created_at LIMIT 100");console.log(JSON.stringify(rows,null,2));return;}
   if(action!=='resolve'||!/^[a-f0-9-]{36}$/i.test(id??'')||!['dismiss','hide-message','suspend-reader'].includes(decision)||confirmation!=='--apply')throw Error('Usage: list | resolve <uuid> dismiss|hide-message|suspend-reader --apply');

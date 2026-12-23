@@ -1,0 +1,40 @@
+# Staging only. Requires a real domain, external private MySQL and trusted CA.
+# Run explicitly from repository root with --env-file /secure/staging.env.
+services:
+  api:
+    build:
+      context: ..
+    env_file: ${STAGING_ENV_FILE:?Absolute path to protected staging env file}
+    environment:
+      NODE_ENV: production
+      APP_ENV: staging
+      PORT: "3000"
+      DB_TLS_CA: /run/secrets/mysql-ca.pem
+      TRUST_PROXY_HOPS: "1"
+      DB_MIGRATIONS_RUN: "false"
+      COMMUNITY_ENABLED: "false"
+    volumes:
+      - "${MYSQL_CA_FILE:?Trusted MySQL CA path}:/run/secrets/mysql-ca.pem:ro"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [proxy]
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      LETHE_API_DOMAIN: ${LETHE_API_DOMAIN:?Staging API hostname}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks: [proxy]
+networks:
+  proxy:
+volumes:
+  caddy_data:
+  caddy_config:

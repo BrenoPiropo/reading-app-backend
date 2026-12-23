@@ -51,7 +51,7 @@ export class AccountSessions {
  async request(email:string,purpose:'reset'|'verify'){
   // Provider adapter is intentionally explicit; never return or log the token.
   const url=process.env.ACCOUNT_MAIL_WEBHOOK_URL,secret=process.env.ACCOUNT_MAIL_WEBHOOK_SECRET;
-  if(!url||!secret||!url.startsWith('https://'))throw new ServiceUnavailableException('Servico de e-mail indisponivel.');
+  if(!mailEndpoint(url)||!secret||secret.length<32)throw new ServiceUnavailableException('Servico de e-mail indisponivel.');
   const token=newCredential();
   const recipient=await this.db.transaction(async m=>{
    const user=await m.getRepository(User).findOne({where:{email},lock:{mode:'pessimistic_write'}});
@@ -63,8 +63,11 @@ export class AccountSessions {
    return user.email;
   });
   if(recipient){
-   try{const r=await fetch(url,{method:'POST',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email:recipient,purpose,token,expiresInMinutes:30}),signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error();}
-   catch{ /* Same public response for existing and absent accounts; alert without personal data. */ console.warn('Account mail delivery failed');}
+   try{const r=await fetch(url!,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+secret,'Content-Type':'application/json'},body:JSON.stringify({email:recipient,purpose,token,expiresInMinutes:30}),signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error();}
+   catch{ /* A failed delivery must not block a retry; never delete a newer token. */
+    try{await this.db.query('DELETE FROM account_tokens WHERE hash=? AND purpose=?',[digest(token),purpose]);}catch{console.warn('Account mail cleanup failed');}
+    console.warn('Account mail delivery failed');
+   }
   }
  }
  async consume(token:string,purpose:'reset'|'verify',password?:string){
@@ -82,4 +85,8 @@ export class AccountSessions {
   });
   if(!ok)throw new UnauthorizedException('Codigo invalido ou expirado.');
  }
+}
+export function mailEndpoint(raw:unknown):boolean{
+ if(typeof raw!=='string')return false;
+ try{const url=new URL(raw);return url.protocol==='https:'&&!!url.hostname&&!url.username&&!url.password&&!url.hash;}catch{return false;}
 }

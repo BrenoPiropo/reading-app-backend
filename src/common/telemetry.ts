@@ -22,6 +22,11 @@ export class SafeExceptionFilter implements ExceptionFilter{
  catch(error:unknown,host:ArgumentsHost){
   const res=host.switchToHttp().getResponse<Response>();
   if(res.headersSent)return;
+  // Express body-parser failures are not Nest HttpExceptions. Never echo the rejected body.
+  if(error&&typeof error==='object'&&'type' in error){
+   if(error.type==='entity.too.large'){res.status(413).json({statusCode:413,message:'Payload too large'});return;}
+   if(error.type==='entity.parse.failed'){res.status(400).json({statusCode:400,message:'Invalid request body'});return;}
+  }
   if(error instanceof HttpException&&error.getStatus()<500){
    const status=error.getStatus(),body=error.getResponse();res.status(status).json(typeof body==='string'?{statusCode:status,message:body}:body);return;
   }

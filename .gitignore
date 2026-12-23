@@ -59,3 +59,12 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 # Database exports must never be committed.
 *.sql
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.credentials.json
+*.enc
+*.partial
+secrets/

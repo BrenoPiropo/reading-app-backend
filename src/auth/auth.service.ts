@@ -12,6 +12,8 @@ import * as bcrypt from 'bcrypt';
 import { User } from '../users/entities/user.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+// Cost 12 dummy hash: unknown accounts incur the same password-check cost.
+const dummyHash='$2b$12$C6UzMDM.H6dfI/f/IKcEe.6s68eRnnQf.3ZhzMPdL6vErJt9C6UYS';
 
 export interface AuthResponse {
   user: {
@@ -67,16 +69,12 @@ export class AuthService {
       .where('user.email = :email', { email: loginDto.email })
       .getOne();
 
-    if (!user) {
-      throw new UnauthorizedException('E-mail ou senha incorretos.');
-    }
-
     const isPasswordValid = await bcrypt.compare(
       loginDto.password,
-      user.password,
+      user?.password??dummyHash,
     );
 
-    if (!isPasswordValid) {
+    if (!user || !isPasswordValid) {
       throw new UnauthorizedException('E-mail ou senha incorretos.');
     }
 

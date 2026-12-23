@@ -3,7 +3,11 @@ const {DataSource}=require('typeorm');
 // Never delete user content, logs or backups here; those require a separate policy and restore ledger.
 async function run(){
  require('dotenv').config();
- const db=new DataSource({type:'mysql',host:process.env.DB_HOST,port:Number(process.env.DB_PORT||3306),username:process.env.DB_USER,password:process.env.DB_PASSWORD,database:process.env.DB_NAME,timezone:'Z',synchronize:false});
+ const e=process.env;
+ if(!['development','staging','production'].includes(e.APP_ENV)||!e.DB_HOST||!e.DB_USER||!e.DB_PASSWORD||!e.DB_NAME)throw Error('Explicit database configuration required');
+ if(e.APP_ENV!=='development'&&e.DB_NAME!=='readingapp_'+e.APP_ENV)throw Error('Database/stage mismatch');
+ if(!['localhost','127.0.0.1','::1'].includes(e.DB_HOST)&&!e.DB_TLS_CA)throw Error('Configure DB_TLS_CA for remote database');
+ const db=new DataSource({type:'mysql',host:e.DB_HOST,port:Number(e.DB_PORT||3306),username:e.DB_USER,password:e.DB_PASSWORD,database:e.DB_NAME,timezone:'Z',synchronize:false,...(e.DB_TLS_CA?{ssl:{ca:require('node:fs').readFileSync(e.DB_TLS_CA),rejectUnauthorized:true,verifyIdentity:true}}:{})});
  await db.initialize();
  try{
   const apply=process.argv.includes('--apply');

@@ -46,7 +46,10 @@ async function decryptFile(input,output,key){
 function connection(env){
  for(const k of ['DB_HOST','DB_PORT','DB_USER','DB_PASSWORD'])if(!env[k])throw new Error('Missing '+k);
  if(!/^[0-9]+$/.test(env.DB_PORT)||Number(env.DB_PORT)>65535||Number(env.DB_PORT)<1)throw new Error('Invalid DB_PORT');
- return {args:['--host='+env.DB_HOST,'--port='+env.DB_PORT,'--user='+env.DB_USER,'--protocol=TCP'],env:{...env,MYSQL_PWD:env.DB_PASSWORD}};
+ const remote=!['localhost','127.0.0.1','::1'].includes(env.DB_HOST);
+ if(remote&&!env.DB_TLS_CA)throw new Error('DB_TLS_CA required for remote backup');
+ const tls=env.DB_TLS_CA?['--ssl-mode=VERIFY_IDENTITY','--ssl-ca='+env.DB_TLS_CA]:[];
+ return {args:['--host='+env.DB_HOST,'--port='+env.DB_PORT,'--user='+env.DB_USER,'--protocol=TCP',...tls],env:{...env,MYSQL_PWD:env.DB_PASSWORD}};
 }
 async function query(sql,db,c,exe){
  const {p,done}=child(exe,[...c.args,'--batch','--skip-column-names',db,'--execute='+sql],c.env);
@@ -58,7 +61,7 @@ async function main(argv,env){
  if(!file||!['backup','verify','restore-test'].includes(action))throw new Error('Usage: backup-release.cjs backup|verify|restore-test encrypted-file');
  const key=keyFrom(env.BACKUP_KEY_HEX);
  if(action==='backup'){
-  const synthetic=env.APP_ENV==='development' && env.BACKUP_TEST_ONLY==='true' && env.DB_HOST==='127.0.0.1' && /^readingapp_fs06_[a-f0-9]+$/.test(env.DB_NAME||'');
+  const synthetic=env.APP_ENV==='development' && env.BACKUP_TEST_ONLY==='true' && env.DB_HOST==='127.0.0.1' && /^readingapp_(fs06|fsrank)_[a-f0-9]+$/.test(env.DB_NAME||'');
   if(!synthetic && (!['staging','production','development'].includes(env.APP_ENV)||env.DB_NAME!=='readingapp_'+env.APP_ENV))throw new Error('Explicit APP_ENV/DB_NAME pair required');
   const c=connection(env), temp=file+'.'+crypto.randomUUID()+'.partial';
   const {p,done}=child(env.MYSQLDUMP_BIN||'mysqldump',[...c.args,'--single-transaction','--quick','--no-tablespaces','--set-gtid-purged=OFF','--skip-add-drop-table',env.DB_NAME],c.env);
@@ -93,7 +96,7 @@ async function main(argv,env){
   console.log('Isolated restore completed; run domain checks and deletion replay before releasing.');
  }finally{await fsp.rm(plain,{force:true});await fsp.rmdir(dir);}
 }
-module.exports={keyFrom,encryptStream,decryptFile};
+module.exports={keyFrom,encryptStream,decryptFile,connection};
 if(require.main===module)main(process.argv.slice(2),process.env).catch(e=>{console.error(e.message);process.exitCode=1;});
 
 

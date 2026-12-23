@@ -17,6 +17,7 @@ const initFile = path.join(root, 'init.sql');
 const rootPassword = randomBytes(24).toString('hex');
 const password = randomBytes(24).toString('hex');
 const db = 'readingapp_fsrank_' + randomBytes(6).toString('hex');
+const restore='readingapp_restore_'+randomBytes(6).toString('hex');
 const user = 'fs06_local';
 const common = ['--no-defaults', '--basedir=' + basedir, '--datadir=' + data];
 async function port() {
@@ -67,7 +68,9 @@ async function main() {
     "ALTER USER 'root'@'localhost' IDENTIFIED BY '" + rootPassword + "';\n" +
     'CREATE DATABASE ' + db + ';\n' +
     "CREATE USER '" + user + "'@'127.0.0.1' IDENTIFIED BY '" + password + "';\n" +
-    "GRANT ALL PRIVILEGES ON " + db + ".* TO '" + user + "'@'127.0.0.1';\n"
+    "GRANT ALL PRIVILEGES ON " + db + ".* TO '" + user + "'@'127.0.0.1';\n" +
+    'CREATE DATABASE ' + restore + ';\n' +
+    "GRANT ALL PRIVILEGES ON " + restore + ".* TO '" + user + "'@'127.0.0.1';\n"
   );
   dbPort = await port(); apiPort = await port();
   while (apiPort === dbPort) apiPort = await port();
@@ -177,9 +180,56 @@ async function main() {
   await authRequest(profile,404,'GET',undefined,C);await avatar(C,404);
   await authRequest(profile+'/books?status=reading',404,'GET',undefined,B);
   await authRequest(own,200,'PATCH',{avatarUrl:null},A);await avatar(B,404);
+  // HL-03/04/05/06/09: real HTTP and real DB, synthetic identities only.
+  const rotated=await authRequest('/auth/refresh',200,'POST',{token:c.refresh_token});
+  await authRequest('/auth/refresh',401,'POST',{token:c.refresh_token});
+  await authRequest('/auth/profile',401,'GET',undefined,rotated.access_token);
+  const passwordForQa='QaTestReading2026!';
+  const resetToken=randomBytes(32).toString('hex'),verifyToken=randomBytes(32).toString('hex');
+  const digest=t=>require('node:crypto').createHash('sha256').update(t).digest('hex');
+  const control=await mysql.createConnection({allowPublicKeyRetrieval:true,host:'127.0.0.1',port:dbPort,database:db,user,password});
+  try{
+    await control.query("INSERT INTO account_tokens(hash,user_id,purpose,email,auth_version,expires_at) SELECT ?,id,'verify',email,auth_version,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 MINUTE) FROM users WHERE id=?",[digest(verifyToken),c.user.id]);
+    await control.query("INSERT INTO account_tokens(hash,user_id,purpose,email,auth_version,expires_at) SELECT ?,id,'reset',email,auth_version,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 MINUTE) FROM users WHERE id=?",[digest(resetToken),c.user.id]);
+  }finally{await control.end();}
+  await authRequest('/auth/verify-email',204,'POST',{token:verifyToken});
+  await authRequest('/auth/verify-email',401,'POST',{token:verifyToken});
+  await authRequest('/auth/reset-password',204,'POST',{token:resetToken,password:passwordForQa});
+  await authRequest('/auth/reset-password',401,'POST',{token:resetToken,password:passwordForQa});
+  const logged=await authRequest('/auth/login',200,'POST',{email:'readergamma@example.test',password:passwordForQa});
+  assert.equal((await authRequest('/auth/profile',200,'GET',undefined,logged.access_token)).user.emailVerified,true);
+  await authRequest('/users/'+c.user.id,403,'DELETE',{currentPassword:'not-correct'},logged.access_token);
+  await authRequest('/users/'+c.user.id,200,'DELETE',{currentPassword:passwordForQa},logged.access_token);
+  await authRequest('/auth/profile',401,'GET',undefined,logged.access_token);
+  await authRequest('/books/'+c1.id,404,'GET',undefined,A);
+  const tooBig=await fetch(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'reader@example.test',password:'x'.repeat(1100000)})});
+  assert.equal(tooBig.status,413,'bounded body must return 413');
   const conn=await mysql.createConnection({allowPublicKeyRetrieval:true,host:'127.0.0.1',port:dbPort,database:db,user,password});
   try{const [migrations]=await conn.query('SELECT COUNT(*) total FROM migrations');assert.equal(Number(migrations[0].total),22);const [photos]=await conn.query('SELECT COUNT(*) total FROM user_avatars');assert.equal(Number(photos[0].total),0);}finally{await conn.end();}
-  console.log('PASS: 22 migrations, ranking and feed isolation, club membership, bio, multipart JPEG, avatar permissions, reader profile consent, private bookshelf, streak/goals, avatar removal.');
+  console.log('PASS: migrations, authorization, avatar validation, refresh replay, recovery token replay, deletion and body limit.');
+  // Keep a real, synthetic avatar in the backup and verify the restored binary bytes.
+  await upload(image,'image/jpeg',201);
+  for(let i=0;i<4;i++)await authRequest('/auth/login',401,'POST',{email:'nonexistent@example.test',password:passwordForQa});
+  await authRequest('/auth/login',429,'POST',{email:'nonexistent@example.test',password:passwordForQa});
+  console.log('PASS: login throttling returns 429 after the configured limit.');
+  // HL-19: encrypted backup and actual restore to a fresh schema on the disposable instance.
+  const admin=await mysql.createConnection({allowPublicKeyRetrieval:true,host:'127.0.0.1',port:dbPort,user,password});
+  try{
+    const backup=path.join(root,'hl19.enc'),exe=path.join(basedir,'bin');
+    const backupEnv={...process.env,APP_ENV:'development',BACKUP_TEST_ONLY:'true',DB_HOST:'127.0.0.1',DB_PORT:String(dbPort),DB_NAME:db,DB_USER:user,DB_PASSWORD:password,DB_TLS_CA:'',RESTORE_DB_NAME:restore,BACKUP_KEY_HEX:randomBytes(32).toString('hex'),MYSQL_BIN:path.join(exe,'mysql.exe'),MYSQLDUMP_BIN:path.join(exe,'mysqldump.exe')};
+    for(const action of ['backup','verify','restore-test']){
+      const run=spawnSync(process.execPath,[path.join(clean,'scripts/backup-release.cjs'),action,backup],{cwd:clean,env:backupEnv,encoding:'utf8',timeout:90000,windowsHide:true});
+      assert.equal(run.status,0,action+' failed: '+(run.stderr||''));
+    }
+    for(const table of ['users','books','reading_sessions','clubs','user_avatars','migrations']){
+      const [[source]]=await admin.query('SELECT COUNT(*) n FROM `'+db+'`.`'+table+'`');
+      const [[target]]=await admin.query('SELECT COUNT(*) n FROM `'+restore+'`.`'+table+'`');
+      assert.equal(target.n,source.n,table+' restored count');
+    }
+    const [[restoredAvatar]]=await admin.query('SELECT image FROM `'+restore+'`.user_avatars WHERE user_id=?',[a.user.id]);
+    assert.deepEqual(restoredAvatar.image,image);
+    console.log('PASS: encrypted dump authenticated and restored into fresh isolated schema; six table counts match.');
+  }finally{await admin.end();}
 }
 main().catch(error => {
   console.error(error.message);

@@ -10,6 +10,7 @@ export function validateEnvironment(config: Record<string, unknown>) {
   const appPort = Number(config.PORT ?? 3000);
   if (!Number.isInteger(appPort) || appPort < 1 || appPort > 65535) throw new Error('PORT invalida.');
   const stage = config.APP_ENV === undefined ? undefined : String(config.APP_ENV);
+  if(!['0','1'].includes(String(config.TRUST_PROXY_HOPS??'0')))throw new Error('TRUST_PROXY_HOPS deve ser 0 ou 1.');
   if (stage && !['development', 'staging', 'production'].includes(stage)) throw new Error('APP_ENV inválido.');
   if (stage === 'staging' || stage === 'production') {
     if (env !== 'production') throw new Error('Release exige NODE_ENV=production.');
@@ -18,6 +19,7 @@ export function validateEnvironment(config: Record<string, unknown>) {
     if (!origins.length || origins.some(x => !/^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/i.test(x))) throw new Error('Release exige origens HTTPS.');
     if (config.SOCIAL_ENABLED === 'true' && config.CLUBS_MODERATION_READY !== 'true') throw new Error('Clubes não homologados.');
     if (config.COMMUNITY_ENABLED === 'true') throw new Error('Feed público desativado.');
+    if(config.DB_MIGRATIONS_RUN==='true')throw new Error('Release exige migration executada separadamente.');
   }
   if (env === 'production') {
     const required = ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'CORS_ORIGINS'];
