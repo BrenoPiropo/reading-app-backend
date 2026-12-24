@@ -11,6 +11,9 @@ export function validateEnvironment(config: Record<string, unknown>) {
   if (!Number.isInteger(appPort) || appPort < 1 || appPort > 65535) throw new Error('PORT invalida.');
   const rss=Number(config.OPERATIONS_RSS_LIMIT_MB??512);
   if(!Number.isInteger(rss)||rss<64||rss>65536)throw new Error('OPERATIONS_RSS_LIMIT_MB invalido.');
+  if(config.OBSERVABILITY_ENABLED==='true'&&(!/^[a-f0-9]{64}$/i.test(String(config.OBSERVABILITY_READ_TOKEN??''))||config.OBSERVABILITY_READ_TOKEN===secret))throw new Error('Observabilidade exige token exclusivo de 32 bytes hexadecimais.');
+  if(config.OBSERVABILITY_MOBILE_ENABLED==='true'&&config.OBSERVABILITY_PERSIST_ENABLED!=='true')throw new Error('Mobile diagnostics require persistent collection.');
+  if(config.OBSERVABILITY_PERSIST_ENABLED==='true'&&config.OBSERVABILITY_ENABLED!=='true')throw new Error('Persistent collection requires observability.');
   const stage = config.APP_ENV === undefined ? undefined : String(config.APP_ENV);
   if(!['0','1'].includes(String(config.TRUST_PROXY_HOPS??'0')))throw new Error('TRUST_PROXY_HOPS deve ser 0 ou 1.');
   if (stage && !['development', 'staging', 'production'].includes(stage)) throw new Error('APP_ENV inválido.');

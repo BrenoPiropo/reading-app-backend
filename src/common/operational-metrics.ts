@@ -1,11 +1,23 @@
 import {Logger} from '@nestjs/common';
 import {DataSource} from 'typeorm';
 import {performance} from 'node:perf_hooks';
-type Sample={at:number;duration:number;status:number};
+type Sample={at:number;duration:number;status:number;method?:string;route?:string;requestId?:string};
 const samples:Sample[]=[];
 const windowMs=300000;
-export function observeHttp(status:number,duration:number,now=Date.now()){
- samples.push({at:now,duration,status});while(samples.length>10000||samples[0]?.at<now-windowMs)samples.shift();
+export function observeHttp(status:number,duration:number,now=Date.now(),context?:{method:string;route:string;requestId:string}){
+ const route=context?.route;
+ if(route&&/^\/(?:api\/)?(?:health|ready|observability\/(?:snapshot|history|product|mobile))\/?$/.test(route))return;
+ samples.push({at:now,duration,status,...context});while(samples.length>10000||samples[0]?.at<now-windowMs)samples.shift();
+}
+/** The same bounded window, grouped by registered route templates, never actual URLs. */
+export function routeMetrics(now=Date.now()){
+ const rows=samples.filter(s=>s.at>=now-windowMs&&s.route&&s.method);
+ const grouped=new Map<string,{method:string;route:string;durations:number[];errors5xx:number}>();
+ for(const row of rows){const method=row.method!,route=row.route!,key=method+' '+route;const item=grouped.get(key)??{method,route,durations:[],errors5xx:0};item.durations.push(row.duration);if(row.status>=500)item.errors5xx++;grouped.set(key,item);}
+ return [...grouped.values()].map(({method,route,durations,errors5xx})=>{durations.sort((a,b)=>a-b);return {method,route,requests:durations.length,errors5xx,p95Ms:durations[Math.max(0,Math.ceil(durations.length*.95)-1)]??0};}).sort((a,b)=>b.errors5xx-a.errors5xx||b.requests-a.requests).slice(0,30);
+}
+export function recentServerErrors(now=Date.now()){
+ return samples.filter(s=>s.at>=now-windowMs&&s.status>=500&&s.route&&s.method&&s.requestId).slice(-20).reverse().map(s=>({at:new Date(s.at).toISOString(),status:s.status,durationMs:s.duration,method:s.method,route:s.route,requestId:s.requestId}));
 }
 export function httpMetrics(now=Date.now()){
  const rows=samples.filter(s=>s.at>=now-windowMs),durations=rows.map(s=>s.duration).sort((a,b)=>a-b);

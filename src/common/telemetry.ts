@@ -1,3 +1,4 @@
+import {startTrace,finishTrace} from './otlp';
 import {observeHttp} from './operational-metrics';
 import { ArgumentsHost,Catch,ExceptionFilter,HttpException,Logger } from '@nestjs/common';
 import type {Request,Response,NextFunction} from 'express';
@@ -9,11 +10,12 @@ export function requestEvent(method:string,status:number,durationMs:number,route
 }
 const logger=new Logger('HTTP');
 export function requestTelemetry(req:Request,res:Response,next:NextFunction){
- const id=randomUUID(),start=process.hrtime.bigint();res.setHeader('X-Request-Id',id);
+ const trace=startTrace();const id=randomUUID(),start=process.hrtime.bigint();res.setHeader('X-Request-Id',id);
  res.once('finish',()=>{
   const event=requestEvent(req.method,res.statusCode,Number(process.hrtime.bigint()-start)/1e6,req.route?.path,id);
-  observeHttp(event.status,event.durationMs);
-  if(event.status>=500||event.durationMs>=1000)logger.warn(JSON.stringify(event));else logger.log(JSON.stringify(event));
+  finishTrace(trace,event.method,event.route,event.status);
+  observeHttp(event.status,event.durationMs,Date.now(),{method:event.method,route:event.route,requestId:event.requestId});
+  if(event.status>=500||event.durationMs>=1000)logger.warn(JSON.stringify({...event,traceId:trace.traceId}));else logger.log(JSON.stringify({...event,traceId:trace.traceId}));
  });
  next();
 }
