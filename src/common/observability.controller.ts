@@ -1,3 +1,4 @@
+import { catalogMetrics } from '../catalog/catalog.service';
 import { Controller, Get, Headers, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { DataSource } from 'typeorm';
@@ -56,6 +57,6 @@ export class ObservabilityController {
     const rssLimit=Number(process.env.OPERATIONS_RSS_LIMIT_MB??512);
     return {version:1,environment:process.env.APP_ENV??'development',at:new Date().toISOString(),ready,metrics,resources,rssLimitMb:rssLimit,
       aggregateAt:aggregated?new Date(aggregated.at).toISOString():null,counts:aggregated?.counts??null,
-      routes:routeMetrics(),errors:recentServerErrors(),alerts:alertsFor(metrics,ready,aggregated?.counts.backlog??0,resources,rssLimit)};
+      catalog:catalogMetrics(),routes:routeMetrics(),errors:recentServerErrors(),alerts:alertsFor(metrics,ready,aggregated?.counts.backlog??0,resources,rssLimit)};
   }
 }
