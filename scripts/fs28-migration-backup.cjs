@@ -6,13 +6,14 @@ async function verifyMigrationBackup({host,port,user,password,database,restoreDB
  await ds.initialize();
  try{
  const count=async()=>Number((await ds.query('SELECT COUNT(*) n FROM migrations'))[0].n);
- assert.equal(await count(),16);
+ const latest=ds.migrations.length;
+ assert.equal(await count(),latest);
  const before=Number((await ds.query('SELECT COUNT(*) n FROM club_goal_completions'))[0].n);
  assert.ok(before>0,'requires synthetic goal completion fixture');
- await ds.undoLastMigration();assert.equal(await count(),15);
- await ds.runMigrations();assert.equal(await count(),16);
+ await ds.undoLastMigration();assert.equal(await count(),latest-1);
+ await ds.runMigrations();assert.equal(await count(),latest);
  assert.equal(Number((await ds.query('SELECT COUNT(*) n FROM club_goal_completions'))[0].n),before);
- console.log('FS-28: migration 16 rollback and data-preserving upgrade from 15 validated.');
+ console.log(`FS-28: migrations ${latest-1}/${latest} rollback and upgrade (synthetic database only) validated.`);
  await ds.query('CREATE DATABASE '+restoreDB);
  const args=['--host='+host,'--port='+port,'--user='+user];
  const env={...process.env,MYSQL_PWD:password};

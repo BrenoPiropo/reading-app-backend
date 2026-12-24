@@ -11,10 +11,10 @@ export class CreateInsightDto {
   sessionId?: number;
 
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DB_INT)
-  page?: number;
+  page?: number | null;
 
   @IsOptional() @IsInt() @Min(1) @Max(MAX_DB_INT)
-  pageNumber?: number;
+  pageNumber?: number | null;
 
   @IsOptional() @Transform(({value}) => typeof value === 'string' ? value.trim() : value)
   @IsString() @MinLength(INSIGHT_MIN) @MaxLength(CONTENT_MAX)

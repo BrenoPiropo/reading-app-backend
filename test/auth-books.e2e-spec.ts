@@ -1,12 +1,13 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import * as request from 'supertest';
 import { AuthController } from '../src/auth/auth.controller';
+import { AccountSessions } from '../src/auth/account-sessions';
 import { AuthService } from '../src/auth/auth.service';
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard';
 import { JwtStrategy } from '../src/auth/jwt.strategy';
@@ -32,7 +33,7 @@ describe('FS-02 authentication contract (real JWT, in-memory repositories)', () 
       findOne: async ({ where }: { where: Partial<User> }) => {
         const user = users.find(u => Object.entries(where).every(([k, v]) => u[k as keyof User] === v));
         if (!user) return null;
-        const safe = { ...user };
+        const safe: Partial<User> = {...user};
         delete safe.password;
         return safe;
       },
@@ -56,6 +57,7 @@ describe('FS-02 authentication contract (real JWT, in-memory repositories)', () 
       controllers: [AuthController, BooksController],
       providers: [
         AuthService, BooksService, JwtStrategy,
+        {provide:AccountSessions,useFactory:(jwt:JwtService)=>({issue:async(u:User)=>({user:{id:u.id,name:u.name,email:u.email},access_token:jwt.sign({sub:u.id,email:u.email,version:u.authVersion??0}),refresh_token:"test-refresh"}),active:async()=>true}),inject:[JwtService]},
         { provide: ConfigService, useValue: new ConfigService({ JWT_SECRET: secret }) },
         { provide: getRepositoryToken(User), useValue: userRepo },
         { provide: getRepositoryToken(Book), useValue: bookRepo },

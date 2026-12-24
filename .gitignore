@@ -39,6 +39,10 @@ lerna-debug.log*
 .env
 .env.*
 !.env.example
+!.env.staging.example
+!.env.production.example
+*.enc
+*.partial
 /recovery-evidence/
 *.tsbuildinfo
 # temp directory
@@ -55,3 +59,12 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 # Database exports must never be committed.
 *.sql
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.credentials.json
+*.enc
+*.partial
+secrets/

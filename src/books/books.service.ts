@@ -81,9 +81,20 @@ export class BooksService {
     return books.reduce((sum,b)=>{const m=readingMetrics(b.totalPages,b.currentPage,groups.get(b.id));return {books:sum.books+1,reading:sum.reading+Number(b.status===BookStatus.READING),pagesRead:sum.pagesRead+m.pagesRead,uniquePagesRead:sum.uniquePagesRead+m.uniquePagesRead};},{books:0,reading:0,pagesRead:0,uniquePagesRead:0});
   }
 
-  async shelfPage(userId:number,rawLimit?:string,rawCursor?:string){
+  async shelfPage(userId:number,rawLimit?:string,rawCursor?:string,search?:string,status?:string){
     const limit=pageLimit(rawLimit),cursor=idCursor(rawCursor);
-    const books=await this.bookRepository.find({where:{userId,...(cursor?{id:LessThan(cursor)}:{})},order:{id:'DESC'},take:limit+1});
+    if(search!==undefined&&typeof search!=='string')throw new BadRequestException('Pesquisa inválida.');
+    const term=search?.trim();
+    if(term && term.length>120)throw new BadRequestException('Pesquisa muito longa.');
+    if(status!==undefined&&!Object.values(BookStatus).includes(status as BookStatus))throw new BadRequestException('Status inválido.');
+    let books:Book[];
+    if(term||status){
+      const q=this.bookRepository.createQueryBuilder('b').where('b.userId = :userId',{userId});
+      if(cursor)q.andWhere('b.id < :cursor',{cursor});
+      if(status)q.andWhere('b.status = :status',{status});
+      if(term)q.andWhere("(b.title LIKE :term ESCAPE '!' OR b.author LIKE :term ESCAPE '!')",{term:'%'+term.replace(/[!%_]/g,c=>'!'+c)+'%'});
+      books=await q.orderBy('b.id','DESC').take(limit+1).getMany();
+    }else books=await this.bookRepository.find({where:{userId,...(cursor?{id:LessThan(cursor)}:{})},order:{id:'DESC'},take:limit+1});
     const page=pageOf(books,limit,b=>encodeCursor([b.id]));
     const ranges=page.items.length?await this.bookRepository.manager.getRepository(Session).find({where:{bookId:In(page.items.map(b=>b.id))},select:{bookId:true,startPage:true,endPage:true}}):[];
     const byBook=new Map<number,Session[]>();for(const r of ranges){const group=byBook.get(r.bookId)||[];group.push(r);byBook.set(r.bookId,group);}
@@ -97,7 +108,7 @@ export class BooksService {
       manager.getRepository(Insight).count({where:{bookId:id}}),
       manager.getRepository(Book).findOne({where:{id,userId},relations:['review']})
     ]);
-    book.review=review?.review;
+    book.review=review?.review ?? null;
     return {...publicBook(book),readingMetrics:readingMetrics(book.totalPages,book.currentPage,ranges),sessionCount:ranges.length,insightCount:noteCount};
   }
   async assertOwnedSummary(id:number,userId:number):Promise<Book>{
@@ -124,7 +135,7 @@ export class BooksService {
         const total = dto.totalPages ?? book.totalPages;
         if (total < book.totalPages) {
           const lastNote = await manager.getRepository(Insight).findOne({ where: { bookId: id }, order: { page: 'DESC' } });
-          if (lastNote?.page > total) throw new BadRequestException('O total não pode ser inferior à página de uma anotação existente.');
+          if (lastNote?.page != null && lastNote.page > total) throw new BadRequestException('O total não pode ser inferior à página de uma anotação existente.');
         }
         if (last && dto.currentPage !== undefined && dto.currentPage !== page)
           throw new BadRequestException('Progress is derived from reading sessions.');

@@ -23,4 +23,9 @@ export function inactivityEligible(now:Date,zone:string,created:Date,lastRead:st
   const yesterday=new Date(Date.parse(local.date+'T00:00:00Z')-86400000).toISOString().slice(0,10);
   return !lastRead||lastRead<yesterday;
 }
+export function dailyGoalReminderEligible(now:Date,zone:string,target:number,pages:number){
+  if(!validZone(zone)||!Number.isFinite(target)||target<=0||!Number.isFinite(pages)||pages<0)return false;
+  const {time}=localClock(now,zone);
+  return time>='18:00'&&time<'20:00'&&pages<target;
+}
 

@@ -1,5 +1,9 @@
+import { socialEnabled } from '../common/social-scope.guard';
 import { AuthenticatedRequest } from '../common/authenticated-request';
-import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, Headers, Request, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ParseUUIDPipe, Get, Header, Param, Patch, Post, Query, Headers, Request, UseGuards, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import { UploadClubCoverDto } from './dto/upload-club-cover.dto';
 import { ClubsService } from './clubs.service';
 import { CreateClubDto } from './dto/create-club.dto';
 import { JoinPrivateClubDto } from './dto/join-private-club.dto';
@@ -17,16 +21,21 @@ export class ClubsController {
   constructor(private readonly service: ClubsService) {}
 
   @Header('Cache-Control','no-store')
-  @Get('page') publicPage(@Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.service.listPage(null,limit,cursor);}
+  @Get('page') publicPage(@Request() req:AuthenticatedRequest,@Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.service.listPage(null,limit,cursor,req.user.id);}
   @Header('Cache-Control','no-store')
   @Get('mine/page') minePage(@Request() req:AuthenticatedRequest,@Query('limit') limit?:string,@Query('cursor') cursor?:string){return this.service.listPage(req.user.id,limit,cursor);}
   @Header('Cache-Control', 'no-store')
   @Get()
-  findPublic() { return this.service.findPublic(); }
+  findPublic(@Request() req:AuthenticatedRequest) { return this.service.findPublic(req.user.id); }
 
   @Header('Cache-Control', 'no-store')
   @Get('mine')
-  findMine(@Request() request:AuthenticatedRequest) { return this.service.findForUser(request.user.id); }
+  async findMine(@Request() request:AuthenticatedRequest) {
+    const clubs = await this.service.findForUser(request.user.id);
+    if (socialEnabled(process.env)) return clubs;
+    return clubs.filter(club => club.members.some(member => member.userId === request.user.id && member.role === 'LEADER'))
+      .map(club => ({id:club.id,name:club.name,members:club.members.map(member=>({id:member.id,userId:member.userId,role:member.role,user:member.user}))}));
+  }
 
   @Post()
   create(@Request() request:AuthenticatedRequest, @Body() dto: CreateClubDto) {
@@ -63,6 +72,15 @@ export class ClubsController {
   update(@Request() request:AuthenticatedRequest,@Param('clubId') clubId: string, @Body() dto: UpdateClubDto) { return this.service.update(clubId, dto, request.user.id); }
 
   @UseGuards(ClubLeaderGuard)
+  @Post(':clubId/cover')
+  @Throttle({default:{limit:10,ttl:60000}})
+  uploadCover(@Request() req:AuthenticatedRequest,@Param('clubId',ParseUUIDPipe) clubId:string,@Body() dto:UploadClubCoverDto){return this.service.uploadCover(clubId,req.user.id,dto.imageBase64);}
+
+  @Header('Cache-Control','private, no-store')
+  @Get(':clubId/cover')
+  async cover(@Request() req:AuthenticatedRequest,@Param('clubId',ParseUUIDPipe) clubId:string,@Res() res:Response){res.type('image/jpeg').set('Cache-Control','private, no-store').send(await this.service.readCover(clubId,req.user.id));}
+
+  @UseGuards(ClubLeaderGuard)
   @Post(':clubId/authorize-reading')
   authorize(@Request() request:AuthenticatedRequest,@Param('clubId') clubId: string) { return this.service.authorizeReading(clubId, request.user.id); }
 
@@ -95,6 +113,14 @@ export class ClubsController {
   completed(@Request() request:AuthenticatedRequest,@Param('clubId') clubId: string, @Param('goalId') goalId: string) {
     return this.service.getCompletedGoalUsers(clubId, goalId, request.user.id);
   }
+
+  @UseGuards(ClubLeaderGuard)
+  @Post(':clubId/leadership/:memberId')
+  transfer(@Request() req:AuthenticatedRequest,@Param('clubId',ParseUUIDPipe) clubId:string,@Param('memberId',ParseUUIDPipe) memberId:string){return this.service.transferLeadership(clubId,req.user.id,memberId);}
+
+  @UseGuards(ClubLeaderGuard)
+  @Post(':clubId/members/:memberId/promote')
+  promote(@Request() req:AuthenticatedRequest,@Param('clubId',ParseUUIDPipe) clubId:string,@Param('memberId',ParseUUIDPipe) memberId:string){return this.service.promoteMember(clubId,req.user.id,memberId);}
 
   @UseGuards(ClubLeaderGuard)
   @Delete(':clubId/members/:memberId')

@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { DataSource } from 'typeorm';
+import {databaseSecurity} from '../config/database-security';
 
 export default new DataSource({
   type: 'mysql',
@@ -10,5 +11,6 @@ export default new DataSource({
   database: process.env.DB_NAME || 'reading_app_db',
   entities: [__dirname + '/../**/*.entity{.ts,.js}'],
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
-  timezone: "Z", synchronize: false,
+  ...databaseSecurity(process.env.DB_HOST||'localhost',process.env.APP_ENV,process.env.DB_TLS_CA),
+  timezone: "Z", dateStrings: ["DATE"], synchronize: false,
 });

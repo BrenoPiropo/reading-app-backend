@@ -7,6 +7,7 @@ import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import * as request from 'supertest';
 import { JwtAuthGuard } from '../src/auth/guards/jwt-auth.guard';
+import { AccountSessions } from '../src/auth/account-sessions';
 import { JwtStrategy } from '../src/auth/jwt.strategy';
 import { Book, BookStatus } from '../src/books/entities/book.entity';
 import { BooksService } from '../src/books/books.service';
@@ -31,6 +32,16 @@ function memoryRepository<T extends { id: number }>(rows: T[]) {
       return found[0] ?? null;
     },
     find: async ({ where }: { where: Partial<T> }) => rows.filter(row => matches(row, where)),
+    update: async (where: Partial<T>, fields: Partial<T>) => {
+      const found=rows.filter(row=>matches(row,where));
+      for(const row of found)Object.assign(row,fields);
+      return {affected:found.length};
+    },
+    findOneByOrFail: async (where: Partial<T>) => {
+      const found=rows.find(row=>matches(row,where));
+      if(!found)throw new Error('Entity not found');
+      return found;
+    },
     create: (fields: Partial<T>) => ({ ...fields }),
     merge: (entity: T, fields: Partial<T>) => Object.assign(entity, fields),
     save: async (entity: T) => {
@@ -89,7 +100,7 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
       imports: [PassportModule.register({ defaultStrategy: 'jwt' }), JwtModule.register({ secret, signOptions: { expiresIn: '1h' } })],
       controllers: [SessionsController, ReviewsController, InsightsController],
       providers: [
-        JwtStrategy, BooksService, SessionsService, ReviewsService, InsightsService,
+        JwtStrategy, {provide:AccountSessions,useValue:{active:async()=>true}}, BooksService, SessionsService, ReviewsService, InsightsService,
         { provide: ConfigService, useValue: new ConfigService({ JWT_SECRET: secret }) },
         { provide: getRepositoryToken(User), useValue: memoryRepository(users) },
         { provide: getRepositoryToken(Book), useValue: bookRepo },
@@ -157,11 +168,11 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
   it('permits session and review updates without changing book ownership', async () => {
     const session = await api().patch('/api/sessions/' + sessionA).set('Authorization', bearer()).send({ endPage: 30, durationMinutes: 15 }).expect(200);
     expect(session.body).toMatchObject({ id: sessionA, bookId: bookA, endPage: 30, durationMinutes: 15 });
-    expect(books.find(book => book.id === bookA).currentPage).toBe(30);
-    expect(books.find(book => book.id === bookB).currentPage).toBe(20);
+    expect(books.find(book => book.id === bookA)?.currentPage).toBe(30);
+    expect(books.find(book => book.id === bookB)?.currentPage).toBe(20);
     const review = await api().patch('/api/reviews/' + reviewA).set('Authorization', bearer()).send({ rating: 5, content: 'Edited review' }).expect(200);
     expect(review.body).toMatchObject({ id: reviewA, bookId: bookA, rating: 5, content: 'Edited review' });
-    expect(reviews.find(row => row.id === reviewB).rating).toBe(4);
+    expect(reviews.find(row => row.id === reviewB)?.rating).toBe(4);
   });
 
   it('permits creating insight for its own session, without session, and editing its content', async () => {
@@ -197,3 +208,4 @@ describe('FS-03 ownership authorization (HTTP, real JWT, in-memory repositories)
     expect(snapshot()).toEqual(before);
   });
 });
+

@@ -48,7 +48,7 @@ export class Book {
   })
   status: BookStatus;
 
-  @Column({ name: 'cover_url', nullable: true })
+  @Column({ name: 'cover_url', type:'varchar', nullable: true })
   coverUrl: string | null;
 
   @CreateDateColumn({ name: 'created_at' })
@@ -63,7 +63,7 @@ export class Book {
   insights: Insight[];
 
   @OneToOne(() => Review, (review) => review.book)
-  review: Review;
+  review?: Review | null;
 
   @ManyToOne(() => User, (user) => user.books, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'users_Id' })

@@ -1,0 +1,78 @@
+{
+  "fixture": {
+    "users": 20,
+    "books": 500,
+    "sessions": 5000,
+    "publicInsights": 500,
+    "clubs": 40,
+    "memberships": 800,
+    "concurrency": 20,
+    "requestsPerRoute": 60
+  },
+  "clubMemberCountSql": {
+    "method": "Single connection serial SQL microbenchmark; earlier API dispatched individual counts concurrently.",
+    "before": {
+      "queries": 25,
+      "n": 10,
+      "p50Ms": 8.05,
+      "p95Ms": 11.78
+    },
+    "after": {
+      "queries": 1,
+      "n": 10,
+      "p50Ms": 1.9,
+      "p95Ms": 2.46
+    },
+    "explain": [
+      {
+        "type": "range",
+        "key": "IDX_club_member_unique",
+        "rows": 500,
+        "extra": "Using where; Using index"
+      }
+    ]
+  },
+  "routes": {
+    "/books/page": {
+      "n": 60,
+      "p50Ms": 97.61,
+      "p95Ms": 169.24,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0,
+      "requestsPerSecond": 175.47
+    },
+    "/books/stats": {
+      "n": 60,
+      "p50Ms": 66.96,
+      "p95Ms": 82.54,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0,
+      "requestsPerSecond": 284.98
+    },
+    "/clubs/page": {
+      "n": 60,
+      "p50Ms": 85.88,
+      "p95Ms": 120.19,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0,
+      "requestsPerSecond": 215.14
+    },
+    "/gamification/reading-ranking": {
+      "n": 60,
+      "p50Ms": 61.98,
+      "p95Ms": 128.6,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0,
+      "requestsPerSecond": 245.24
+    }
+  },
+  "rowLockWaitDelta": 0
+}

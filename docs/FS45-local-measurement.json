@@ -1,0 +1,74 @@
+{
+  "fixture": {
+    "users": 20,
+    "books": 500,
+    "sessions": 5000,
+    "publicInsights": 500,
+    "clubs": 40,
+    "memberships": 800,
+    "concurrency": 20,
+    "requestsPerRoute": 60
+  },
+  "clubMemberCountSql": {
+    "method": "Single connection serial SQL microbenchmark; earlier API dispatched individual counts concurrently.",
+    "before": {
+      "queries": 25,
+      "n": 10,
+      "p50Ms": 8.41,
+      "p95Ms": 13.55
+    },
+    "after": {
+      "queries": 1,
+      "n": 10,
+      "p50Ms": 2.38,
+      "p95Ms": 4.34
+    },
+    "explain": [
+      {
+        "type": "range",
+        "key": "IDX_club_member_unique",
+        "rows": 500,
+        "extra": "Using where; Using index"
+      }
+    ]
+  },
+  "routes": {
+    "/books/page": {
+      "n": 60,
+      "p50Ms": 151.17,
+      "p95Ms": 224.76,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0
+    },
+    "/books/stats": {
+      "n": 60,
+      "p50Ms": 84.32,
+      "p95Ms": 123.72,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0
+    },
+    "/clubs/page": {
+      "n": 60,
+      "p50Ms": 106.75,
+      "p95Ms": 146.92,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0
+    },
+    "/feed/page": {
+      "n": 60,
+      "p50Ms": 85.83,
+      "p95Ms": 126.94,
+      "statuses": {
+        "200": 60
+      },
+      "errorRate": 0
+    }
+  },
+  "rowLockWaitDelta": 0
+}

@@ -30,7 +30,17 @@ describe('validateEnvironment', () => {
     expect(() => validateEnvironment({ ...production, CORS_ORIGINS: '' })).toThrow();
   });
 
+  it('rejects mixed release environments and insecure origins', () => {
+    const staging = { ...production, APP_ENV: 'staging', DB_NAME: 'readingapp_staging' };
+    expect(validateEnvironment(staging)).toMatchObject({APP_ENV:'staging'});
+    expect(() => validateEnvironment({...staging,DB_NAME:'readingapp_production'})).toThrow();
+    expect(() => validateEnvironment({...staging,CORS_ORIGINS:'http://localhost:8081'})).toThrow();
+    expect(() => validateEnvironment({...staging,SOCIAL_ENABLED:'true'})).toThrow();
+    expect(() => validateEnvironment({...staging,NODE_ENV:'development'})).toThrow();
+  });
+
   it('accepts complete production configuration', () => {
     expect(validateEnvironment(production)).toEqual({ ...production, JWT_TTL_SECONDS: 3600 });
   });
 });
+
